@@ -619,8 +619,8 @@ details.advanced-box[open] summary {
 
 .mode-toggle {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 5px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
   padding: 3px;
   background: var(--bg-inset);
   border: 1px solid var(--border-hair);
@@ -630,13 +630,14 @@ details.advanced-box[open] summary {
 .mode-toggle button {
   border: none;
   border-radius: 4px;
-  padding: 6px 8px;
-  font-size: 12.5px;
+  padding: 6px 5px;
+  font-size: 12px;
   font-weight: 600;
   background: transparent;
   color: var(--ink-secondary);
   cursor: pointer;
   transition: all 0.14s ease;
+  white-space: nowrap;
 }
 
 .mode-toggle button.active {
@@ -670,6 +671,61 @@ details.advanced-box[open] summary {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 6px;
+}
+
+.spot-select {
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: #fff;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  color: var(--ink-primary);
+}
+
+.swatch-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.swatch-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 6px 3px 4px;
+  border-radius: 999px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-primary);
+}
+
+.swatch-pill input[type="color"] {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+
+.swatch-pill .swatch-del {
+  border: none;
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.swatch-pill .swatch-del:hover {
+  color: var(--danger);
 }
 
 .toast {

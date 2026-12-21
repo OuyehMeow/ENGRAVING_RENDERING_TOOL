@@ -4,26 +4,29 @@ A pure-vector, fixed-width pen-plotter SVG studio & research repository for conv
 
 > Architectural Invariant: **Method in the Cloud, Data at Local** (see [AGENTS.md](./AGENTS.md)). Source code, schemas, and docs live in Git; user photos and exported SVGs stay outside the repo under `ENGRAVING_DATA_DIR`.
 
-## Packaged Engraving Workflows (`v0.2.0`)
+## Packaged Engraving Workflows (`v0.3.0`)
 
 1. **`01_baseline_3band_tonal`** — Classic 3-Band Tonal Cross-Hatch (fast, bold, low path count).
 2. **`02_fine_7level_tonal_band`** — High-Detail 7-Level Progressive Octave Tonal Band (`4p → 2p → 1p` same-direction subdivision + `48°` diamond lozenge cross-hatch + sub-pixel exact threshold crossings).
 3. **`03_fine_wavy_banknote`** — High-Detail 7-Level Banknote Wavy Screen (smooth Cubic Bézier harmonic waves + 7-level octave interleaving, zero swell).
 4. **`04_fine_wavy_relief_feathered`** — Relief-Bent Wavy Screen + Feathered Highlights (low-pass relief contour bend + delicate dashed highlight taper).
 
-## Color Separation Modes
+## Color Separation Modes (Single Merged Multi-Layer Inkscape SVG)
 
 - **Monochrome Engraving**: Single-pen 3-layer or 4-layer Inkscape SVG.
 - **Scheme 1 — CMYK 4-Plate Separation (`v0.2.0`)**:
   - Parametric **GCR (Gray Component Replacement, default `85%`)** + low Black Start (`kStart = 0.05`) + micro-ink cutoff (`0.06`) to eliminate muddy shadows and neutral-gray rainbow fringe.
-  - Classic moiré-free screen angles in physical lightest-to-darkest plotting order: **`Y 0° → C 15° → M 75° → K 45°`**.
-  - **Dedicated-Angle Rosette** (recommended) & **Full Cross-Hatch** plate strategies, per-channel ink multipliers, multiplicative subtractive live preview, automatic **corner registration crosshairs (`layer-0-registration`)**, combined 4-layer Inkscape SVG export, and 4 separate per-channel `Y/C/M/K` SVG export.
+  - Classic moiré-free screen angles in physical lightest-to-darkest order (`Y 0° → C 15° → M 75° → K 45°`), exported as a clean single 4-layer Inkscape SVG (`Layers 1–4`, zero recalibration).
+- **Scheme 2 — Custom Pen Palette / Spot-Color Separation (`v0.3.0`)**:
+  - **Auto CIELAB K-Means++** dominant palette extractor (`2–8` pens, ignoring off-white backdrop) plus curated presets (**Risograph 3-Color**, **Vintage Engraving 3-Color**, **Botanical 5-Pen**, **Stabilo 6-Pen**) and live editable pen color swatches.
+  - Two physical ink models: **Beer-Lambert 2-Pen Subtractive Mixing (NNLS)** for translucent pens/Riso overprinting, and **CIELAB Tint-Line Partition** for opaque/gel/woodblock-style pens — reducing pen-down mileage by ~46% vs. CMYK.
+  - Auto Lightest→Darkest layer sorting and moiré-free angles (`0°..180°`, darkest at `45°`), exported as **one single N-layer Inkscape SVG** (`Layers 1..N`) ready for Inkscape, `axicli -m layers`, and PaxieBot `vpype ldelete --keep`.
 
 ## Features
 
 - **Offline-Ready Web App (`web/`)**: Drag-and-drop image upload, auto-crop white margins, exact **Subject Physical Size** (`inch` / `mm` with `4"×6"`, `5"×7"`, `A5`, `A4` presets), **Pen Nib Width** (`0.10–0.80 mm`), **Grid Pitch** with live ink-bleed ratio meter, 200–300% zoom/pan loupe, pen-up travel preview, and one-click **Inkscape-native layered SVG export** (`inkscape:groupmode="layer"`).
 - **NAS-Ready Containerization**: Unified single-port Node.js 22 server (`server/server.mjs`), non-root `Dockerfile`, `docker-compose.yml`, `/api/health`, and `STARTUP_GUIDE.md`.
-- **CLI Batch Engines (`src/engraving_lab/`)**: High-precision batch runners for monochrome (`run_baroque_frame_4x6.py`) and CMYK 4-plate separation (`run_cmyk_study.py` + `cmyk_cli.mjs`).
+- **CLI Batch Engines (`src/engraving_lab/`)**: High-precision batch runners for monochrome (`run_baroque_frame_4x6.py`), CMYK (`run_cmyk_study.py`), and Spot-Color (`run_spot_study.py`).
 
 ## Quickstart
 
@@ -41,6 +44,7 @@ See [STARTUP_GUIDE.md](./STARTUP_GUIDE.md) for NAS migration and CLI batch instr
 
 ## Documentation
 
+- [拆色方案 2：自定义专色笔组 / CIELAB 智能聚类分色实测指南](./docs/spot_color_separation_study.md)
 - [拆色方案 1：CMYK 四色通道拆色与纯矢量雕刻实测指南](./docs/cmyk_separation_study.md)
 - [AxiDraw SE/A3 Work Instructions (`vpype` + `axicli`)](./docs/axidraw_work_instructions.md)
 - [PaxieBot Work Instructions (`vpype` + `vpype-gcode` + `paxiecli`)](./docs/paxiebot_work_instructions.md)

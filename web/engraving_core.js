@@ -853,3 +853,554 @@ export function buildCmykInkscapeSvg(cmykResult, opts = {}) {
   parts.push(`</svg>`);
   return parts.join('\n');
 }
+
+// =========================================================================
+// Color Separation Scheme 2: Spot-Color / Custom Pen Palette Separation
+// (Auto CIELAB K-Means++ or Custom Pen Set + Beer-Lambert Subtractive NNLS
+//  or Opaque-Friendly Tint-Line Partition -> Single Merged Multi-Layer SVG)
+// =========================================================================
+
+export const SPOT_PALETTE_PRESETS = {
+  auto_kmeans: {
+    id: 'auto_kmeans',
+    name: '智能提取图像主色 (CIELAB K-Means)',
+    desc: '自动分析画面主色并按「浅 → 深」排序配角，支持任意 2–8 支自定义色数。',
+    isAuto: true,
+    colors: ['#f2c929', '#00a3c4', '#d8266c', '#297a48', '#1c1917']
+  },
+  riso_3color: {
+    id: 'riso_3color',
+    name: 'Risograph 经典 3 色（黄 · 蓝 · 荧光粉）',
+    desc: '仅用 3 支透明专色笔，通过双笔光学叠印混出绿、紫、橙与深暗调。',
+    isAuto: false,
+    colors: ['#f5c400', '#e8256f', '#1c57b8']
+  },
+  vintage_engraving_3: {
+    id: 'vintage_engraving_3',
+    name: '古典铜版 3 色（暖赭 · 普鲁士蓝 · 墨褐）',
+    desc: '18 世纪双色/三色套版蚀刻风格，低饱和雅致高级感，适合人像与静物。',
+    isAuto: false,
+    colors: ['#cf8f32', '#1f5a85', '#241c18']
+  },
+  botanical_5pen: {
+    id: 'botanical_5pen',
+    name: '博物手绘 5 支（黄 · 翠绿 · 玫红 · 钴蓝 · 炭黑）',
+    desc: '覆盖常见彩绘针管笔 5 支组合，色彩饱和、分区清晰且省去调色烦恼。',
+    isAuto: false,
+    colors: ['#f2c929', '#2b8a4e', '#d62468', '#1d54a8', '#1a1815']
+  },
+  stabilo_6pen: {
+    id: 'stabilo_6pen',
+    name: '常用针管笔 6 支（黄 · 橙 · 品红 · 青 · 绿 · 黑）',
+    desc: '适配 Stabilo Point 88 / 樱花 / 百乐常见 6 色套笔，还原全色域。',
+    isAuto: false,
+    colors: ['#f5c400', '#ee6b23', '#d6226f', '#0095d9', '#1f8a4c', '#181615']
+  }
+};
+
+export function hexToRgb(hex) {
+  const clean = String(hex || '#1a1815').replace('#', '').trim();
+  const full = clean.length === 3
+    ? clean[0] + clean[0] + clean[1] + clean[1] + clean[2] + clean[2]
+    : clean.padEnd(6, '0').slice(0, 6);
+  const v = parseInt(full, 16);
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+}
+
+export function rgbToHex(r, g, b) {
+  const c = v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+  return `#${c(r)}${c(g)}${c(b)}`;
+}
+
+function srgbToLin(c255) {
+  const c = c255 / 255;
+  return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+}
+
+export function rgbToLab(r, g, b) {
+  const rl = srgbToLin(r);
+  const gl = srgbToLin(g);
+  const bl = srgbToLin(b);
+  let x = (rl * 0.4124564 + gl * 0.3575761 + bl * 0.1804375) / 0.95047;
+  let y = (rl * 0.2126729 + gl * 0.7151522 + bl * 0.0721750);
+  let z = (rl * 0.0193339 + gl * 0.1191920 + bl * 0.9503041) / 1.08883;
+  const f = t => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+  x = f(x); y = f(y); z = f(z);
+  return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+}
+
+function rgbToAbsorbance(r, g, b) {
+  const minR = 0.055;
+  return [
+    -Math.log(Math.max(minR, r / 255)),
+    -Math.log(Math.max(minR, g / 255)),
+    -Math.log(Math.max(minR, b / 255))
+  ];
+}
+
+/**
+ * Assigns moiré-free screen angles to N pens sorted Lightest -> Darkest.
+ * Places the lightest pen at 0° and the darkest pen near 45° (minimum visual hatching grid).
+ */
+export function prepareSpotPalette(hexColors) {
+  const unique = [];
+  for (const h of hexColors) {
+    const rgb = hexToRgb(h);
+    const lab = rgbToLab(rgb[0], rgb[1], rgb[2]);
+    unique.push({
+      hex: rgbToHex(rgb[0], rgb[1], rgb[2]),
+      rgb,
+      lab,
+      abs: rgbToAbsorbance(rgb[0], rgb[1], rgb[2]),
+      chroma: Math.hypot(lab[1], lab[2])
+    });
+  }
+  // Physical pen-plotter order: Lightest L* -> Darkest L*
+  unique.sort((a, b) => b.lab[0] - a.lab[0]);
+
+  const n = unique.length;
+  const presetsByCount = {
+    1: [45],
+    2: [15, 60],
+    3: [0, 75, 45],
+    4: [0, 15, 75, 45],
+    5: [0, 18, 108, 72, 45],
+    6: [0, 15, 105, 75, 135, 45],
+    7: [0, 20, 110, 70, 155, 130, 45],
+    8: [0, 18, 108, 72, 162, 126, 90, 45]
+  };
+  const angles = presetsByCount[n] || Array.from({ length: n }, (_, i) =>
+    i === n - 1 ? 45 : Math.round((i * 180) / n)
+  );
+
+  return unique.map((p, idx) => ({
+    ...p,
+    index: idx,
+    key: `P${idx + 1}`,
+    id: `spot-${idx + 1}-${p.hex.slice(1)}`,
+    angleDeg: angles[idx],
+    label: `${idx + 1} - Pen ${p.hex.toUpperCase()} (${angles[idx]}°)`
+  }));
+}
+
+/**
+ * Deterministic CIELAB K-Means++ dominant pen palette extractor.
+ * Ignores near-white paper backdrop and extracts vivid ink representatives sorted Lightest -> Darkest.
+ */
+export function extractKMeansPalette(pixels, w, h, numColors = 5, opts = {}) {
+  const { channelsPerPixel = 4, whiteClean = 0.90, includeDarkAnchor = true } = opts;
+  const k = Math.max(2, Math.min(8, Math.round(numColors)));
+  const totalPx = w * h;
+  const stride = Math.max(1, Math.floor(totalPx / 9000));
+
+  const samplesRgb = [];
+  const samplesLab = [];
+  let darkCount = 0;
+
+  for (let i = 0; i < totalPx; i += stride) {
+    const off = i * channelsPerPixel;
+    const r = pixels[off], g = pixels[off + 1], b = pixels[off + 2];
+    const luma = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+    const sat = (Math.max(r, g, b) - Math.min(r, g, b)) / 255;
+    // Skip white/off-white backdrop and faint neutral wall shadows so they never steal a pen slot
+    if (luma >= whiteClean && sat < 0.09) continue;
+    const lab = rgbToLab(r, g, b);
+    const chroma = Math.hypot(lab[1], lab[2]);
+    if (lab[0] > 76 && chroma < 16) continue;
+    if (lab[0] < 24) darkCount++;
+    samplesRgb.push([r, g, b]);
+    samplesLab.push(lab);
+  }
+
+  if (samplesLab.length < k) {
+    return SPOT_PALETTE_PRESETS.botanical_5pen.colors.slice(0, k);
+  }
+
+  // Reserve 1 slot for a dedicated dark key ink if image has rich shadows and k >= 4
+  const reserveDark = includeDarkAnchor && k >= 4 && darkCount / samplesLab.length > 0.04;
+  const kChromatic = reserveDark ? k - 1 : k;
+
+  // For chromatic clusters, filter out very dark neutral pixels if dark anchor is reserved
+  const poolIdx = [];
+  for (let i = 0; i < samplesLab.length; i++) {
+    const lab = samplesLab[i];
+    const chroma = Math.hypot(lab[1], lab[2]);
+    if (reserveDark && lab[0] < 26 && chroma < 18) continue;
+    poolIdx.push(i);
+  }
+  const activeIdx = poolIdx.length >= kChromatic * 4 ? poolIdx : samplesLab.map((_, i) => i);
+
+  // Deterministic LCG PRNG so UI stays reproducible across slider tweaks
+  let seed = 13374219;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  // K-Means++ initialization in CIELAB (chroma-weighted so distinct hues always emerge)
+  const centers = [];
+  let bestC = -1, firstI = activeIdx[0];
+  for (let m = 0; m < activeIdx.length; m++) {
+    const lab = samplesLab[activeIdx[m]];
+    const c = Math.hypot(lab[1], lab[2]);
+    if (c > bestC) { bestC = c; firstI = activeIdx[m]; }
+  }
+  centers.push(samplesLab[firstI].slice());
+
+  const dist2 = new Float32Array(activeIdx.length);
+  for (let cIdx = 1; cIdx < kChromatic; cIdx++) {
+    let sumD = 0;
+    for (let m = 0; m < activeIdx.length; m++) {
+      const s = samplesLab[activeIdx[m]];
+      let minD = Infinity;
+      for (let j = 0; j < centers.length; j++) {
+        const dL = s[0] - centers[j][0], da = s[1] - centers[j][1], db = s[2] - centers[j][2];
+        const d = dL * dL * 0.45 + da * da + db * db;
+        if (d < minD) minD = d;
+      }
+      const chBoost = 1 + Math.hypot(s[1], s[2]) / 45;
+      dist2[m] = minD * chBoost;
+      sumD += dist2[m];
+    }
+    let target = rand() * sumD;
+    let chosen = activeIdx[activeIdx.length - 1];
+    for (let m = 0; m < activeIdx.length; m++) {
+      target -= dist2[m];
+      if (target <= 0) { chosen = activeIdx[m]; break; }
+    }
+    centers.push(samplesLab[chosen].slice());
+  }
+
+  // Lloyd iterations in CIELAB (hue-prioritized distance)
+  const assign = new Int32Array(activeIdx.length);
+  for (let iter = 0; iter < 18; iter++) {
+    const sumL = new Float64Array(kChromatic);
+    const sumA = new Float64Array(kChromatic);
+    const sumB = new Float64Array(kChromatic);
+    const cnt = new Int32Array(kChromatic);
+    for (let m = 0; m < activeIdx.length; m++) {
+      const s = samplesLab[activeIdx[m]];
+      let best = 0, minD = Infinity;
+      for (let j = 0; j < kChromatic; j++) {
+        const dL = s[0] - centers[j][0], da = s[1] - centers[j][1], db = s[2] - centers[j][2];
+        const d = dL * dL * 0.45 + da * da + db * db;
+        if (d < minD) { minD = d; best = j; }
+      }
+      assign[m] = best;
+      sumL[best] += s[0]; sumA[best] += s[1]; sumB[best] += s[2]; cnt[best]++;
+    }
+    for (let j = 0; j < kChromatic; j++) {
+      if (cnt[j] > 0) {
+        centers[j][0] = sumL[j] / cnt[j];
+        centers[j][1] = sumA[j] / cnt[j];
+        centers[j][2] = sumB[j] / cnt[j];
+      }
+    }
+  }
+
+  // Convert each chromatic cluster into a vivid real-pen representative
+  const hexOut = [];
+  for (let j = 0; j < kChromatic; j++) {
+    const members = [];
+    for (let m = 0; m < activeIdx.length; m++) {
+      if (assign[m] === j) members.push(activeIdx[m]);
+    }
+    if (!members.length) continue;
+
+    const meanC = Math.hypot(centers[j][1], centers[j][2]);
+    let rSum = 0, gSum = 0, bSum = 0, wSum = 0;
+    for (const idx of members) {
+      const lab = samplesLab[idx];
+      const ch = Math.hypot(lab[1], lab[2]);
+      const weight = meanC > 16
+        ? Math.pow(Math.max(0.1, ch / Math.max(1, meanC)), 2.5)
+        : Math.pow(Math.max(0.1, (100 - lab[0]) / 60), 1.8);
+      rSum += samplesRgb[idx][0] * weight;
+      gSum += samplesRgb[idx][1] * weight;
+      bSum += samplesRgb[idx][2] * weight;
+      wSum += weight;
+    }
+    hexOut.push(rgbToHex(rSum / wSum, gSum / wSum, bSum / wSum));
+  }
+
+  if (reserveDark) {
+    hexOut.push('#1c1917');
+  }
+
+  return prepareSpotPalette(hexOut).map(p => p.hex);
+}
+
+/**
+ * Separates an RGB/RGBA image into N plotter-calibrated grayscale plates for any custom pen palette.
+ * Supports two physical ink modes:
+ *  - 'spot_subtractive': Beer-Lambert Optical Absorbance Pairwise Bounded NNLS (translucent pens / Riso overprint)
+ *  - 'spot_partition':   CIELAB Tint-Line Partition + Dark Keyplate Shading (opaque / crisp screenprint pens)
+ */
+export function separateRgbToSpotPlates(pixels, w, h, palette, opts = {}) {
+  const {
+    channelsPerPixel = 4,
+    spotMode = 'spot_subtractive', // 'spot_subtractive' | 'spot_partition'
+    mixStrength = 0.65,            // 0 = strict 1-pen, 1 = free 2-pen optical mixing
+    minInkCutoff = 0.06,
+    whiteClean = 0.94
+  } = opts;
+
+  const pens = Array.isArray(palette) && palette.length && palette[0].rgb
+    ? palette
+    : prepareSpotPalette(palette);
+  const k = pens.length;
+  const n = w * h;
+  const plates = Array.from({ length: k }, () => new Uint8Array(n));
+  for (let p = 0; p < k; p++) plates[p].fill(255);
+
+  if (spotMode === 'spot_subtractive') {
+    // Precompute Gram matrix of pen absorbance vectors
+    const A = pens.map(p => p.abs);
+    const gDiag = new Float64Array(k);
+    for (let i = 0; i < k; i++) {
+      gDiag[i] = Math.max(1e-6, A[i][0] * A[i][0] + A[i][1] * A[i][1] + A[i][2] * A[i][2]);
+    }
+    const pairs = [];
+    for (let i = 0; i < k; i++) {
+      for (let j = i + 1; j < k; j++) {
+        const gij = A[i][0] * A[j][0] + A[i][1] * A[j][1] + A[i][2] * A[j][2];
+        const det = gDiag[i] * gDiag[j] - gij * gij;
+        if (det > 1e-4) pairs.push({ i, j, gii: gDiag[i], gjj: gDiag[j], gij, det });
+      }
+    }
+    // Lower mixStrength -> higher penalty against 2-pen overlap (cleaner single-pen regions)
+    const mixPenalty = 0.02 + (1 - Math.max(0, Math.min(1, mixStrength))) * 0.42;
+    const minR = 0.055;
+    const bDot = new Float64Array(k);
+
+    for (let idx = 0; idx < n; idx++) {
+      const off = idx * channelsPerPixel;
+      const r = pixels[off], g = pixels[off + 1], b = pixels[off + 2];
+      const luma = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+      if (luma >= whiteClean && (Math.max(r, g, b) - Math.min(r, g, b)) < 18) continue;
+
+      const tr = -Math.log(Math.max(minR, r / 255));
+      const tg = -Math.log(Math.max(minR, g / 255));
+      const tb = -Math.log(Math.max(minR, b / 255));
+      const tNorm2 = tr * tr + tg * tg + tb * tb;
+      if (tNorm2 < 0.004) continue;
+
+      let bestErr = tNorm2;
+      let bestI = -1, bestAI = 0;
+      let bestJ = -1, bestAJ = 0;
+
+      // 1. Evaluate all single-pen fits
+      for (let i = 0; i < k; i++) {
+        const bi = A[i][0] * tr + A[i][1] * tg + A[i][2] * tb;
+        bDot[i] = bi;
+        const ai = Math.max(0, Math.min(1, bi / gDiag[i]));
+        if (ai <= 0) continue;
+        const dr = tr - ai * A[i][0], dg = tg - ai * A[i][1], db = tb - ai * A[i][2];
+        const err = dr * dr + dg * dg + db * db;
+        if (err < bestErr) {
+          bestErr = err;
+          bestI = i; bestAI = ai;
+          bestJ = -1; bestAJ = 0;
+        }
+      }
+
+      // 2. Evaluate all 2-pen subtractive overprint pairs (bounded 2x2 NNLS)
+      if (mixStrength > 0.02) {
+        for (let p = 0; p < pairs.length; p++) {
+          const { i, j, gii, gjj, gij, det } = pairs[p];
+          const bi = bDot[i], bj = bDot[j];
+          let ai = (gjj * bi - gij * bj) / det;
+          let aj = (gii * bj - gij * bi) / det;
+          if (ai < 0) { ai = 0; aj = Math.max(0, Math.min(1, bj / gjj)); }
+          else if (ai > 1) { ai = 1; aj = Math.max(0, Math.min(1, (bj - gij) / gjj)); }
+          if (aj < 0) { aj = 0; ai = Math.max(0, Math.min(1, bi / gii)); }
+          else if (aj > 1) { aj = 1; ai = Math.max(0, Math.min(1, (bi - gij) / gii)); }
+          if (ai <= 0 || aj <= 0) continue;
+
+          const dr = tr - ai * A[i][0] - aj * A[j][0];
+          const dg = tg - ai * A[i][1] - aj * A[j][1];
+          const db = tb - ai * A[i][2] - aj * A[j][2];
+          // Regularize overlapping 2-pen ink load to avoid noisy micro-contamination
+          const err = dr * dr + dg * dg + db * db + mixPenalty * (ai * aj);
+          if (err < bestErr) {
+            bestErr = err;
+            bestI = i; bestAI = ai;
+            bestJ = j; bestAJ = aj;
+          }
+        }
+      }
+
+      if (bestI >= 0 && bestAI >= minInkCutoff) {
+        plates[bestI][idx] = Math.round((1 - bestAI) * 255);
+      }
+      if (bestJ >= 0 && bestAJ >= minInkCutoff) {
+        plates[bestJ][idx] = Math.round((1 - bestAJ) * 255);
+      }
+    }
+  } else {
+    // Strategy 2B: Opaque-Friendly / Woodblock Tint-Line Partition in CIELAB
+    // Each pixel matches the pen whose White->Pen tint line passes closest to the pixel color!
+    const penVec = pens.map(p => [255 - p.rgb[0], 255 - p.rgb[1], 255 - p.rgb[2]]);
+    const penLen2 = penVec.map(v => Math.max(1, v[0] * v[0] + v[1] * v[1] + v[2] * v[2]));
+    const darkestIdx = k - 1;
+    const hasKeyPen = pens[darkestIdx].lab[0] < 36 && pens[darkestIdx].chroma < 22;
+
+    for (let idx = 0; idx < n; idx++) {
+      const off = idx * channelsPerPixel;
+      const r = pixels[off], g = pixels[off + 1], b = pixels[off + 2];
+      const luma = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+      if (luma >= whiteClean && (Math.max(r, g, b) - Math.min(r, g, b)) < 18) continue;
+
+      const pxLab = rgbToLab(r, g, b);
+      const wr = 255 - r, wg = 255 - g, wb = 255 - b;
+
+      let bestK = -1, bestT = 0, bestDist = Infinity;
+      let secondK = -1, secondT = 0, secondDist = Infinity;
+
+      for (let i = 0; i < k; i++) {
+        const v = penVec[i];
+        const t = Math.max(0, Math.min(1, (wr * v[0] + wg * v[1] + wb * v[2]) / penLen2[i]));
+        const sr = 255 - t * v[0], sg = 255 - t * v[1], sb = 255 - t * v[2];
+        const sLab = rgbToLab(sr, sg, sb);
+        const dL = pxLab[0] - sLab[0], da = pxLab[1] - sLab[1], db = pxLab[2] - sLab[2];
+        // Slightly weight chroma accuracy over lightness so shadows still belong to their hue pen
+        const dist = dL * dL * 0.55 + da * da + db * db;
+        if (dist < bestDist) {
+          secondDist = bestDist; secondK = bestK; secondT = bestT;
+          bestDist = dist; bestK = i; bestT = t;
+        } else if (dist < secondDist) {
+          secondDist = dist; secondK = i; secondT = t;
+        }
+      }
+
+      if (bestK < 0) continue;
+
+      // Soft boundary feathering when two spot pens tie closely
+      const feather = mixStrength * 0.35;
+      if (feather > 0.02 && secondK >= 0 && secondDist < bestDist * (1 + feather * 2.5)) {
+        const w1 = 1 / (bestDist + 6);
+        const w2 = 1 / (secondDist + 6);
+        const share1 = w1 / (w1 + w2);
+        const share2 = 1 - share1;
+        const d1 = bestT * share1;
+        const d2 = secondT * share2;
+        if (d1 >= minInkCutoff) plates[bestK][idx] = Math.round((1 - d1) * 255);
+        if (d2 >= minInkCutoff) plates[secondK][idx] = Math.round((1 - d2) * 255);
+      } else {
+        if (bestT >= minInkCutoff) plates[bestK][idx] = Math.round((1 - bestT) * 255);
+      }
+
+      // If pixel is substantially darker than the chosen spot pen can render, reinforce shadow with Key Pen
+      if (hasKeyPen && bestK !== darkestIdx) {
+        const v = penVec[bestK];
+        const sLab = rgbToLab(255 - bestT * v[0], 255 - bestT * v[1], 255 - bestT * v[2]);
+        const darkDeficit = (sLab[0] - pxLab[0]) / 100;
+        if (darkDeficit > 0.09) {
+          const keyInk = Math.min(0.95, darkDeficit * 1.35);
+          plates[darkestIdx][idx] = Math.min(plates[darkestIdx][idx], Math.round((1 - keyInk) * 255));
+        }
+      }
+    }
+  }
+
+  return { pens, plates };
+}
+
+/**
+ * Scheme 2 main entry point: separates an image into N spot-color plates and feeds each into
+ * `generateEngraving()` using automatic moiré-free screen angles, returning a unified single-SVG structure.
+ */
+export function generateSpotColorEngraving(pixels, w, h, config, onProgress) {
+  const {
+    paletteColors = null,
+    numColors = 5,
+    spotMode = 'spot_subtractive', // 'spot_subtractive' | 'spot_partition'
+    mixStrength = 0.65,
+    channelsPerPixel = 4,
+    angleOffsetDeg = 0,
+    ...baseCfg
+  } = config;
+
+  if (onProgress) onProgress(0.05, '专色笔组提取与 CIELAB 分色…');
+  const hexList = (paletteColors && paletteColors.length >= 2)
+    ? paletteColors
+    : extractKMeansPalette(pixels, w, h, numColors, {
+        channelsPerPixel,
+        whiteClean: baseCfg.whitePoint ?? 0.93
+      });
+
+  const pens = prepareSpotPalette(hexList);
+  const { plates } = separateRgbToSpotPlates(pixels, w, h, pens, {
+    channelsPerPixel,
+    spotMode,
+    mixStrength,
+    whiteClean: baseCfg.whitePoint ?? 0.94
+  });
+
+  const channelLayers = [];
+  let totalPaths = 0;
+  let penDownMeters = 0;
+  let penUpMeters = 0;
+  let estSeconds = 0;
+  let meta = null;
+
+  for (let idx = 0; idx < pens.length; idx++) {
+    const pen = pens[idx];
+    if (onProgress) onProgress(0.12 + (idx / pens.length) * 0.82, `渲染笔 ${idx + 1}/${pens.length} (${pen.hex.toUpperCase()} · ${pen.angleDeg}°)…`);
+
+    const chRes = generateEngraving(plates[idx], w, h, {
+      ...baseCfg,
+      baseAngleDeg: pen.angleDeg + angleOffsetDeg,
+      singleAngleMode: true,
+      whitePoint: 0.96,
+      blackPoint: 0.02
+    });
+
+    if (!meta) meta = chRes;
+    const mergedPaths = [];
+    for (const l of chRes.layers) {
+      for (let i = 0; i < l.pathsMm.length; i++) mergedPaths.push(l.pathsMm[i]);
+    }
+
+    channelLayers.push({
+      id: pen.id,
+      key: pen.key,
+      hex: pen.hex,
+      label: pen.label,
+      angleDeg: pen.angleDeg + angleOffsetDeg,
+      stroke: pen.hex,
+      rgb: pen.rgb,
+      pathsMm: mergedPaths,
+      stats: chRes.stats
+    });
+
+    totalPaths += chRes.stats.totalPaths;
+    penDownMeters += chRes.stats.penDownMeters;
+    penUpMeters += chRes.stats.penUpMeters;
+    estSeconds += chRes.stats.estSeconds;
+  }
+
+  if (onProgress) onProgress(0.98, '合成专色多笔预览…');
+  return {
+    isCmyk: true, // Unified multi-color flag for subtractive preview & buildCmykInkscapeSvg
+    isSpotColor: true,
+    spotMode,
+    palette: pens.map(p => p.hex),
+    layers: channelLayers,
+    plates,
+    useBezier: meta.useBezier,
+    nibMm: meta.nibMm,
+    subjectWidthMm: meta.subjectWidthMm,
+    subjectHeightMm: meta.subjectHeightMm,
+    canvasWidthMm: meta.canvasWidthMm,
+    canvasHeightMm: meta.canvasHeightMm,
+    marginMm: meta.marginMm,
+    stats: {
+      totalPaths,
+      penDownMeters: +penDownMeters.toFixed(2),
+      penUpMeters: +penUpMeters.toFixed(2),
+      estSeconds
+    }
+  };
+}
+

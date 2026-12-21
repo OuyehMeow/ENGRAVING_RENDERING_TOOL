@@ -2,6 +2,7 @@ import {
   generateEngraving,
   buildInkscapeSvg,
   generateCmykEngraving,
+  generateSpotColorEngraving,
   buildCmykInkscapeSvg
 } from './engraving_core.js';
 
@@ -21,7 +22,14 @@ self.onmessage = (e) => {
       const result = generateCmykEngraving(rawRgba, width, height, config, (progress, stage) => {
         self.postMessage({ type: 'progress', jobId, progress, stage });
       });
-      // Strip raw plate buffers before postMessage to keep transfer light
+      const { plates, ...lightResult } = result;
+      self.postMessage({ type: 'done', jobId, result: lightResult });
+    } else if (type === 'generate_spot') {
+      const { rgbaBuffer, width, height, config } = payload;
+      const rawRgba = new Uint8Array(rgbaBuffer);
+      const result = generateSpotColorEngraving(rawRgba, width, height, config, (progress, stage) => {
+        self.postMessage({ type: 'progress', jobId, progress, stage });
+      });
       const { plates, ...lightResult } = result;
       self.postMessage({ type: 'done', jobId, result: lightResult });
     } else if (type === 'export_svg') {

@@ -1,20 +1,30 @@
 import {
   WORKFLOW_PRESETS,
   CMYK_CHANNELS,
+  SPOT_PALETTE_PRESETS,
+  extractKMeansPalette,
+  prepareSpotPalette,
   generateEngraving,
   buildInkscapeSvg,
   generateCmykEngraving,
+  generateSpotColorEngraving,
   buildCmykInkscapeSvg
 } from './engraving_core.js';
 
 const INCH_TO_MM = 25.4;
 
 const state = {
-  colorMode: 'mono', // 'mono' | 'cmyk'
+  colorMode: 'spot', // 'mono' | 'cmyk' | 'spot'
   cmykMode: 'rosette_dedicated', // 'rosette_dedicated' | 'full_crosshatch'
   gcr: 0.85,
   multipliers: { Y: 1.12, C: 1.0, M: 1.0, K: 0.90 },
   includeRegistration: false,
+
+  spotPreset: 'auto_kmeans',
+  spotNumColors: 5,
+  spotMode: 'spot_subtractive', // 'spot_subtractive' | 'spot_partition'
+  spotMixStrength: 0.65,
+  spotPalette: ['#f2c929', '#2b8a4e', '#d62468', '#1d54a8', '#1a1815'],
 
   preset: '03_fine_wavy_banknote',
   unit: 'in',
@@ -343,6 +353,16 @@ function buildEngineConfig() {
       channelsPerPixel: 4
     };
   }
+  if (state.colorMode === 'spot') {
+    return {
+      ...base,
+      paletteColors: state.spotPalette.slice(),
+      numColors: state.spotNumColors,
+      spotMode: state.spotMode,
+      mixStrength: state.spotMixStrength,
+      channelsPerPixel: 4
+    };
+  }
   return base;
 }
 
@@ -352,7 +372,9 @@ function runMainThreadFallback(jobId, config) {
     try {
       const result = state.colorMode === 'cmyk'
         ? generateCmykEngraving(state.workRgba, state.workW, state.workH, config)
-        : generateEngraving(state.workGray, state.workW, state.workH, config);
+        : state.colorMode === 'spot'
+          ? generateSpotColorEngraving(state.workRgba, state.workW, state.workH, config)
+          : generateEngraving(state.workGray, state.workW, state.workH, config);
       if (jobId === activeJobId) handleGenerationResult(result);
     } catch (err) {
       progressOverlay.classList.remove('visible');
@@ -366,15 +388,23 @@ function triggerGenerate() {
   activeJobId++;
   const jobId = activeJobId;
   progressOverlay.classList.add('visible');
-  progressText.textContent = state.colorMode === 'cmyk' ? '正在执行 CMYK 四色拆色…' : '正在计算矢量曲线…';
+  progressText.textContent = state.colorMode === 'cmyk'
+    ? '正在执行 CMYK 四色拆色…'
+    : state.colorMode === 'spot'
+      ? `正在执行 ${state.spotPalette.length} 支专色笔组分色…`
+      : '正在计算矢量曲线…';
   progressFill.style.width = '6%';
 
   const config = buildEngineConfig();
   if (worker && workerAlive) {
-    if (state.colorMode === 'cmyk') {
+    if (state.colorMode === 'cmyk' || state.colorMode === 'spot') {
       const copy = new Uint8Array(state.workRgba);
       worker.postMessage(
-        { type: 'generate_cmyk', jobId, payload: { rgbaBuffer: copy.buffer, width: state.workW, height: state.workH, config } },
+        {
+          type: state.colorMode === 'cmyk' ? 'generate_cmyk' : 'generate_spot',
+          jobId,
+          payload: { rgbaBuffer: copy.buffer, width: state.workW, height: state.workH, config }
+        },
         [copy.buffer]
       );
     } else {
@@ -504,17 +534,18 @@ function renderPreviewCanvas() {
     ctx.restore();
   }
 
-  // Draw strokes — use true multiplicative subtractive overprint in CMYK mode!
+  // Draw strokes — use true multiplicative subtractive overprint for translucent inks, semi-opaque for spot_partition
   ctx.save();
   ctx.lineWidth = Math.max(0.55, nibMm * mmToPx);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  if (isCmyk) ctx.globalCompositeOperation = 'multiply';
+  const useMultiply = isCmyk && res.spotMode !== 'spot_partition';
+  if (useMultiply) ctx.globalCompositeOperation = 'multiply';
 
   for (const layer of layers) {
     if (!state.visibleLayers.has(layer.id)) continue;
     ctx.strokeStyle = layer.stroke || '#151412';
-    ctx.globalAlpha = isCmyk ? (layer.key === 'K' ? 0.92 : 0.86) : 1.0;
+    ctx.globalAlpha = isCmyk ? (layer.key === 'K' ? 0.92 : useMultiply ? 0.86 : 0.90) : 1.0;
     ctx.beginPath();
     for (let i = 0; i < layer.pathsMm.length; i++) {
       const poly = layer.pathsMm[i];
@@ -559,7 +590,11 @@ function updateTelemetry(res) {
 function getExportFilename(channelKey = null) {
   const safeName = state.sourceName.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 28) || 'engraving';
   const wIn = (state.subjectWidthMm / INCH_TO_MM).toFixed(1);
-  const tag = state.colorMode === 'cmyk' ? `cmyk_${state.preset}` : state.preset;
+  const tag = state.colorMode === 'cmyk'
+    ? `cmyk_${state.preset}`
+    : state.colorMode === 'spot'
+      ? `spot${state.spotPalette.length}pen_${state.preset}`
+      : state.preset;
   const suffix = channelKey ? `_${channelKey}` : '';
   return `${safeName}_${tag}_${wIn}in${suffix}.svg`;
 }
@@ -567,7 +602,8 @@ function getExportFilename(channelKey = null) {
 function updateVpypeSnippet() {
   const fn = getExportFilename();
   const minF = Math.max(0.25, state.minStrokeMm).toFixed(2);
-  const cmd = state.colorMode === 'cmyk'
+  const isMulti = state.colorMode !== 'mono';
+  const cmd = isMulti
     ? `vpype read "${fn}" filter --min-length ${minF}mm linemerge -t 0.25mm linesort write --layer-label "%_name%" "plot_${fn}"`
     : `vpype read "${fn}" filter --min-length ${minF}mm linemerge --tolerance 0.25mm linesort write "plot_${fn}"`;
   document.getElementById('vpypeSnippet').textContent = cmd;
@@ -604,6 +640,58 @@ function renderLayerChecklist(layers) {
   }
 }
 
+function renderSpotSwatches() {
+  const box = document.getElementById('spotSwatches');
+  if (!box) return;
+  box.innerHTML = '';
+  const ordered = prepareSpotPalette(state.spotPalette);
+  state.spotPalette = ordered.map(p => p.hex);
+  ordered.forEach((pen, idx) => {
+    const pill = document.createElement('span');
+    pill.className = 'swatch-pill';
+    pill.title = `图层 ${idx + 1} · 网角 ${pen.angleDeg}°（点击修改笔色）`;
+    const picker = document.createElement('input');
+    picker.type = 'color';
+    picker.value = pen.hex;
+    picker.addEventListener('change', (e) => {
+      state.spotPalette[idx] = e.target.value;
+      renderSpotSwatches();
+      syncColorModeUi();
+      scheduleGenerate(30);
+    });
+    const code = document.createElement('span');
+    code.textContent = `${idx + 1}:${pen.hex.toUpperCase()}`;
+    pill.append(picker, code);
+    if (state.spotPalette.length > 2) {
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'swatch-del';
+      del.textContent = '×';
+      del.title = '移除这支笔';
+      del.addEventListener('click', () => {
+        state.spotPalette.splice(idx, 1);
+        renderSpotSwatches();
+        syncColorModeUi();
+        scheduleGenerate(30);
+      });
+      pill.appendChild(del);
+    }
+    box.appendChild(pill);
+  });
+}
+
+function refreshAutoSpotPaletteIfNeeded(force = false) {
+  if (!state.workRgba) return;
+  if (force || state.spotPreset === 'auto_kmeans') {
+    state.spotPalette = extractKMeansPalette(state.workRgba, state.workW, state.workH, state.spotNumColors, {
+      channelsPerPixel: 4,
+      whiteClean: Math.min(0.91, state.whitePoint)
+    });
+    renderSpotSwatches();
+    syncColorModeUi();
+  }
+}
+
 function syncSizeInputsFromWidth() {
   const aspect = state.workW && state.workH ? state.workW / state.workH : 0.8;
   const subjH = state.subjectWidthMm / aspect;
@@ -623,14 +711,25 @@ function syncSizeInputsFromWidth() {
 }
 
 function syncColorModeUi() {
+  const isMono = state.colorMode === 'mono';
   const isCmyk = state.colorMode === 'cmyk';
-  document.getElementById('btnModeMono').classList.toggle('active', !isCmyk);
+  const isSpot = state.colorMode === 'spot';
+  document.getElementById('btnModeMono').classList.toggle('active', isMono);
   document.getElementById('btnModeCmyk').classList.toggle('active', isCmyk);
+  document.getElementById('btnModeSpot').classList.toggle('active', isSpot);
   document.getElementById('cmykPanel').classList.toggle('hidden', !isCmyk);
-  document.getElementById('btnDownloadSplit4').style.display = isCmyk ? 'inline-flex' : 'none';
+  document.getElementById('spotPanel').classList.toggle('hidden', !isSpot);
+  document.getElementById('spotAutoRow').style.display = state.spotPreset === 'auto_kmeans' ? 'flex' : 'none';
+  const splitBtn = document.getElementById('btnDownloadSplit4');
+  splitBtn.style.display = isMono ? 'none' : 'inline-flex';
+  splitBtn.textContent = isCmyk
+    ? '分别导出 4 份通道 SVG (Y / C / M / K)'
+    : `分别导出 ${state.spotPalette.length} 份单笔 SVG (P1–P${state.spotPalette.length})`;
   document.getElementById('btnDownloadSvg').textContent = isCmyk
     ? '下载合一 4 层 Inkscape SVG（免校准）'
-    : '下载 Inkscape 分层 SVG';
+    : isSpot
+      ? `下载合一 ${state.spotPalette.length} 层专色 Inkscape SVG（免校准）`
+      : '下载 Inkscape 分层 SVG';
 }
 
 function renderWorkflowCards() {
@@ -714,16 +813,17 @@ function requestSvgExport(action, channelKey = null) {
 
 function downloadSplitCmykChannels() {
   if (!state.lastResult || !state.lastResult.isCmyk) return;
-  CMYK_CHANNELS.forEach((ch, idx) => {
+  const layers = state.lastResult.layers;
+  layers.forEach((l, idx) => {
     setTimeout(() => {
       const svgText = buildCmykInkscapeSvg(state.lastResult, {
-        channelKey: ch.key,
-        includeRegistration: state.includeRegistration
+        channelKey: l.key,
+        includeRegistration: true
       });
-      downloadSvgFile(svgText, ch.key);
+      downloadSvgFile(svgText, l.key);
     }, idx * 240);
   });
-  showToast('正在依次下载 4 份独立通道 SVG：Y → C → M → K');
+  showToast(`正在依次下载 ${layers.length} 份单通道 SVG（按浅 → 深顺序）`);
 }
 
 function downloadSvgFile(svgText, channelKey = null) {
@@ -735,7 +835,7 @@ function downloadSvgFile(svgText, channelKey = null) {
   a.download = filename;
   a.click();
   URL.revokeObjectURL(url);
-  if (!channelKey) showToast(`已导出 Inkscape 分层 SVG：${filename}`);
+  if (!channelKey) showToast(`已导出合一 Inkscape 分层 SVG：${filename}`);
 }
 
 async function saveSvgToServer(svgText, channelKey = null) {
@@ -787,6 +887,7 @@ function loadImageFile(file) {
       document.getElementById('fileName').textContent = file.name;
       document.getElementById('fileMeta').textContent = `${img.naturalWidth} × ${img.naturalHeight} px`;
       prepareWorkingImage();
+      if (state.colorMode === 'spot') refreshAutoSpotPaletteIfNeeded(false);
       scheduleGenerate(20);
     };
     img.src = reader.result;
@@ -796,16 +897,17 @@ function loadImageFile(file) {
 
 function loadBuiltInSample(kind) {
   state.rawImageCanvas = buildSampleCanvas(kind);
-  state.sourceName = kind === 'color' ? 'sample_cmyk_bouquet' : kind === 'sphere' ? 'sample_plaster_sphere' : 'sample_carved_medallion';
+  state.sourceName = kind === 'color' ? 'sample_color_bouquet' : kind === 'sphere' ? 'sample_plaster_sphere' : 'sample_carved_medallion';
   document.getElementById('fileName').textContent =
-    kind === 'color' ? '内置：全色域花卉花瓶（CMYK 测试）' : kind === 'sphere' ? '内置：石膏光影球体' : '内置：巴洛克玫瑰浮雕';
+    kind === 'color' ? '内置：全色域花卉花瓶（多色拆色测试）' : kind === 'sphere' ? '内置：石膏光影球体' : '内置：巴洛克玫瑰浮雕';
   document.getElementById('fileMeta').textContent = '480 × 600 px（程序生成参考图）';
-  if (kind === 'color' && state.colorMode !== 'cmyk') {
-    state.colorMode = 'cmyk';
+  if (kind === 'color' && state.colorMode === 'mono') {
+    state.colorMode = 'spot';
     state.visibleLayers.clear();
     syncColorModeUi();
   }
   prepareWorkingImage();
+  if (state.colorMode === 'spot') refreshAutoSpotPaletteIfNeeded(false);
   scheduleGenerate(20);
 }
 
@@ -833,6 +935,70 @@ document.getElementById('btnModeCmyk').addEventListener('click', () => {
   state.visibleLayers.clear();
   syncColorModeUi();
   scheduleGenerate(20);
+});
+document.getElementById('btnModeSpot').addEventListener('click', () => {
+  if (state.colorMode === 'spot') return;
+  state.colorMode = 'spot';
+  state.visibleLayers.clear();
+  refreshAutoSpotPaletteIfNeeded(false);
+  syncColorModeUi();
+  scheduleGenerate(20);
+});
+
+document.getElementById('selectSpotPreset').addEventListener('change', (e) => {
+  state.spotPreset = e.target.value;
+  state.visibleLayers.clear();
+  const presetObj = SPOT_PALETTE_PRESETS[state.spotPreset];
+  if (presetObj && !presetObj.isAuto) {
+    state.spotPalette = presetObj.colors.slice();
+    renderSpotSwatches();
+    syncColorModeUi();
+  } else {
+    refreshAutoSpotPaletteIfNeeded(true);
+  }
+  scheduleGenerate(20);
+});
+
+document.getElementById('rangeSpotCount').addEventListener('input', (e) => {
+  state.spotNumColors = parseInt(e.target.value, 10);
+  document.getElementById('valSpotCount').textContent = `${state.spotNumColors} 支`;
+  state.visibleLayers.clear();
+  refreshAutoSpotPaletteIfNeeded(true);
+  scheduleGenerate(90);
+});
+
+document.getElementById('btnReExtract').addEventListener('click', () => {
+  state.spotPreset = 'auto_kmeans';
+  document.getElementById('selectSpotPreset').value = 'auto_kmeans';
+  state.visibleLayers.clear();
+  refreshAutoSpotPaletteIfNeeded(true);
+  scheduleGenerate(20);
+});
+
+document.getElementById('btnAddPen').addEventListener('click', () => {
+  if (state.spotPalette.length >= 8) { showToast('最多支持 8 支专色笔'); return; }
+  const extras = ['#e05a2b', '#008c9e', '#6f42c1', '#2f855a', '#b7791f', '#1c1917'];
+  const pick = extras.find(c => !state.spotPalette.includes(c)) || '#555555';
+  state.spotPalette.push(pick);
+  state.visibleLayers.clear();
+  renderSpotSwatches();
+  syncColorModeUi();
+  scheduleGenerate(30);
+});
+
+document.querySelectorAll('.spot-mode-chip').forEach(btn => {
+  btn.addEventListener('click', () => {
+    state.spotMode = btn.dataset.smode;
+    document.querySelectorAll('.spot-mode-chip').forEach(b => b.classList.toggle('active', b === btn));
+    scheduleGenerate(20);
+  });
+});
+
+document.getElementById('rangeSpotMix').addEventListener('input', (e) => {
+  const pct = parseInt(e.target.value, 10);
+  state.spotMixStrength = pct / 100;
+  document.getElementById('valSpotMix').textContent = `${pct}%`;
+  scheduleGenerate(90);
 });
 
 document.querySelectorAll('.cmyk-mode-chip').forEach(btn => {
@@ -972,6 +1138,7 @@ window.addEventListener('resize', () => { if (state.lastResult) renderPreviewCan
 
 renderWorkflowCards();
 syncControlsFromState();
+renderSpotSwatches();
 syncColorModeUi();
 probeServerHealth();
 loadBuiltInSample('color');
