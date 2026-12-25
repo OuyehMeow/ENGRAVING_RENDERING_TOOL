@@ -1,0 +1,62 @@
+# =============================================================================
+# 项目 .gitignore — 核心铁律：方法上传到云端，数据保留在本地
+# 模板版本: v1.1.1
+# =============================================================================
+
+# --- 00_Inbox：新文件暂存区（防止未分类或敏感文件误提交）---
+00_Inbox/*
+!00_Inbox/.gitkeep
+
+# --- 03_Data：本地数据区（仅追踪说明文档与空目录占位）---
+# 注意：Git 忽略父目录后会跳过子目录否定规则，因此必须逐级放行
+03_Data/*
+!03_Data/README.md
+!03_Data/.gitkeep
+!03_Data/raw/
+!03_Data/processed/
+
+03_Data/raw/*
+!03_Data/raw/.gitkeep
+
+03_Data/processed/*
+!03_Data/processed/.gitkeep
+
+# --- 04_Output：生成产物区（默认忽略，避免大文件或派生数据上云）---
+# 如项目确需将少量小型文本交付物（如最终汇总 Markdown）纳入版本控制，
+# 请在下方显式取消忽略，并同步记录到 _system/map.md 与 _system/changelog.md：
+# !04_Output/final_summary.md
+04_Output/*
+!04_Output/.gitkeep
+!04_Output/README.md
+
+# --- 密钥、环境变量与凭证（严禁提交）---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*secret*
+*credential*
+
+# --- 常见系统、编辑器与临时文件 ---
+.DS_Store
+Thumbs.db
+desktop.ini
+*.tmp
+*.log
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# --- Python / Node.js / Notebook 运行环境与缓存 ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.pytest_cache/
+.ipynb_checkpoints/
+node_modules/
+dist/
+build/

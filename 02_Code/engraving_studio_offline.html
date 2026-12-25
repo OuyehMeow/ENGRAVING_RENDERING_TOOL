@@ -1,0 +1,1588 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>钢笔雕刻与交叉排线 SVG 工坊 v0.2.0 — Engraving Plotter Studio (Mono + CMYK)</title>
+  <style>
+    :root {
+      --bg-desk: #ede8de;
+      --bg-panel: #faf8f3;
+      --bg-inset: #f2ede3;
+      --bg-paper: #f8f4ec;
+      --border-hair: #dbd3c5;
+      --border-strong: #c5baa8;
+      --ink-primary: #1a1815;
+      --ink-secondary: #5c564c;
+      --ink-muted: #847d70;
+      --copper: #9c4221;
+      --copper-hover: #7f3418;
+      --copper-soft: rgba(156, 66, 33, 0.1);
+      --ok: #276749;
+      --warn: #b7791f;
+      --danger: #c53030;
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --shadow-soft: 0 2px 10px rgba(26, 24, 21, 0.06);
+      --shadow-paper: 0 10px 30px rgba(26, 24, 21, 0.14), 0 1px 3px rgba(26, 24, 21, 0.1);
+      --font-serif: Georgia, "Songti SC", "Noto Serif SC", serif;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: var(--bg-desk); color: var(--ink-primary); font-family: var(--font-sans); font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+    .topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 20px; background: var(--bg-panel); border-bottom: 1px solid var(--border-hair); }
+    .brand { display: flex; align-items: baseline; gap: 10px; }
+    .brand h1 { margin: 0; font-family: var(--font-serif); font-size: 18px; font-weight: 700; letter-spacing: -0.01em; color: var(--ink-primary); }
+    .brand .version-tag { font-family: var(--font-mono); font-size: 11px; padding: 2px 7px; border-radius: 999px; background: var(--bg-inset); border: 1px solid var(--border-hair); color: var(--ink-secondary); }
+    .topbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 14px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: var(--bg-panel); color: var(--ink-primary); font-family: var(--font-sans); font-size: 13px; font-weight: 500; cursor: pointer; transition: background 0.15s ease, border-color 0.15s ease; white-space: nowrap; }
+    .btn:hover:not(:disabled) { background: var(--bg-inset); border-color: var(--ink-secondary); }
+    .btn-primary { background: var(--copper); border-color: var(--copper); color: #fffcf7; }
+    .btn-primary:hover:not(:disabled) { background: var(--copper-hover); border-color: var(--copper-hover); }
+    .btn-sm { padding: 4px 10px; font-size: 12px; }
+    .btn-chip { padding: 4px 8px; font-size: 11.5px; font-family: var(--font-mono); border-radius: 5px; border: 1px solid var(--border-hair); background: var(--bg-panel); color: var(--ink-secondary); cursor: pointer; transition: all 0.12s ease; }
+    .btn-chip:hover { border-color: var(--copper); color: var(--ink-primary); }
+    .btn-chip.active { background: var(--copper); border-color: var(--copper); color: #fffcf7; }
+    .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 390px; min-height: calc(100vh - 54px); }
+    @media (max-width: 980px) { .workspace { grid-template-columns: 1fr; } }
+    .stage-pane { display: flex; flex-direction: column; padding: 14px 18px; gap: 12px; min-width: 0; }
+    .stage-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; background: var(--bg-panel); border: 1px solid var(--border-hair); border-radius: var(--radius-md); box-shadow: var(--shadow-soft); }
+    .toolbar-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .toggle-inline { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--ink-secondary); cursor: pointer; user-select: none; padding: 3px 6px; }
+    .toggle-inline input { accent-color: var(--copper); }
+    .canvas-frame { position: relative; flex: 1; min-height: 440px; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: var(--radius-md); background: radial-gradient(circle at 50% 45%, #e6dfd2 0%, #dcd4c5 100%); border: 1px solid var(--border-strong); cursor: grab; }
+    .canvas-frame.panning { cursor: grabbing; }
+    .canvas-frame.drag-over { outline: 2px dashed var(--copper); outline-offset: -8px; }
+    #previewCanvas { display: block; background: var(--bg-paper); box-shadow: var(--shadow-paper); border-radius: 2px; transform-origin: center center; will-change: transform; }
+    .progress-overlay { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); display: none; align-items: center; gap: 10px; padding: 8px 14px; border-radius: 999px; background: rgba(26, 24, 21, 0.9); color: #f8f4ec; font-size: 12px; font-family: var(--font-mono); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25); z-index: 10; }
+    .progress-overlay.visible { display: flex; }
+    .progress-bar-track { width: 92px; height: 5px; background: rgba(255, 255, 255, 0.2); border-radius: 99px; overflow: hidden; }
+    .progress-bar-fill { height: 100%; width: 0%; background: #e29578; transition: width 0.1s linear; }
+    .telemetry-bar { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+    @media (max-width: 720px) { .telemetry-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .metric-box { background: var(--bg-panel); border: 1px solid var(--border-hair); border-radius: var(--radius-sm); padding: 7px 10px; }
+    .metric-label { font-size: 11px; color: var(--ink-muted); margin-bottom: 2px; }
+    .metric-value { font-family: var(--font-mono); font-size: 12.5px; font-weight: 600; color: var(--ink-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sidebar { background: var(--bg-panel); border-left: 1px solid var(--border-hair); padding: 14px 16px 24px; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; max-height: calc(100vh - 54px); }
+    @media (max-width: 980px) { .sidebar { max-height: none; border-left: none; border-top: 1px solid var(--border-hair); } }
+    .section { display: flex; flex-direction: column; gap: 9px; padding-bottom: 13px; border-bottom: 1px solid var(--border-hair); }
+    .section:last-child { border-bottom: none; padding-bottom: 0; }
+    .section-title { display: flex; align-items: center; justify-content: space-between; margin: 0; font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-secondary); }
+    .dropzone { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 11px; border: 1.5px dashed var(--border-strong); border-radius: var(--radius-md); background: var(--bg-inset); cursor: pointer; transition: border-color 0.15s ease, background 0.15s ease; }
+    .dropzone:hover { border-color: var(--copper); background: #efe9dc; }
+    .dropzone-info { min-width: 0; }
+    .dropzone-name { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .dropzone-meta { font-size: 11px; color: var(--ink-muted); font-family: var(--font-mono); }
+    .mode-toggle { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 3px; background: var(--bg-inset); border: 1px solid var(--border-hair); border-radius: var(--radius-sm); }
+    .mode-toggle button { border: none; border-radius: 4px; padding: 6px 5px; font-size: 12px; font-weight: 600; background: transparent; color: var(--ink-secondary); cursor: pointer; transition: all 0.14s ease; white-space: nowrap; }
+    .mode-toggle button.active { background: var(--copper); color: #fffcf7; }
+    .cmyk-panel { display: flex; flex-direction: column; gap: 9px; padding: 10px; border-radius: var(--radius-sm); background: var(--bg-inset); border: 1px solid var(--border-hair); }
+    .cmyk-panel.hidden { display: none; }
+    .cmyk-mult-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+    .swatch-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; border: 1px solid rgba(0, 0, 0, 0.22); }
+    .spot-select { width: 100%; padding: 6px 8px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: #fff; font-family: var(--font-sans); font-size: 12.5px; color: var(--ink-primary); }
+    .swatch-list { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .swatch-pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 6px 3px 4px; border-radius: 999px; background: var(--bg-panel); border: 1px solid var(--border-strong); font-family: var(--font-mono); font-size: 11px; color: var(--ink-primary); }
+    .swatch-pill input[type="color"] { width: 18px; height: 18px; padding: 0; border: none; border-radius: 50%; background: transparent; cursor: pointer; }
+    .swatch-pill .swatch-del { border: none; background: transparent; color: var(--ink-muted); cursor: pointer; padding: 0 2px; font-size: 13px; line-height: 1; }
+    .swatch-pill .swatch-del:hover { color: var(--danger); }
+    .workflow-list { display: flex; flex-direction: column; gap: 6px; }
+    .workflow-card { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: var(--radius-sm); border: 1px solid var(--border-hair); background: var(--bg-panel); cursor: pointer; text-align: left; transition: border-color 0.14s ease, background 0.14s ease; }
+    .workflow-card:hover { border-color: var(--border-strong); background: var(--bg-inset); }
+    .workflow-card.active { border-color: var(--copper); background: var(--copper-soft); box-shadow: inset 3px 0 0 var(--copper); }
+    .wf-name { font-size: 13px; font-weight: 600; color: var(--ink-primary); }
+    .wf-desc { font-size: 11.5px; color: var(--ink-secondary); line-height: 1.38; }
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    .field-head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--ink-secondary); }
+    .field-val { font-family: var(--font-mono); font-size: 12px; font-weight: 600; color: var(--ink-primary); }
+    input[type="range"] { width: 100%; accent-color: var(--copper); margin: 2px 0; cursor: pointer; }
+    .input-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .num-field { display: flex; flex-direction: column; gap: 3px; }
+    .num-field span { font-size: 11px; color: var(--ink-muted); }
+    .num-field input { width: 100%; padding: 5px 7px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: #fff; font-family: var(--font-mono); font-size: 12.5px; color: var(--ink-primary); }
+    .unit-switch { display: inline-flex; border: 1px solid var(--border-hair); border-radius: 5px; overflow: hidden; }
+    .unit-switch button { border: none; background: var(--bg-panel); padding: 2px 7px; font-family: var(--font-mono); font-size: 11px; color: var(--ink-secondary); cursor: pointer; }
+    .unit-switch button.active { background: var(--ink-primary); color: #fff; }
+    .chip-row { display: flex; flex-wrap: wrap; gap: 5px; }
+    .bleed-badge { display: flex; align-items: center; justify-content: space-between; padding: 6px 9px; border-radius: var(--radius-sm); font-size: 11.5px; border: 1px solid transparent; }
+    .bleed-badge.ok { background: rgba(39, 103, 73, 0.08); border-color: rgba(39, 103, 73, 0.25); color: var(--ok); }
+    .bleed-badge.warn { background: rgba(183, 121, 31, 0.1); border-color: rgba(183, 121, 31, 0.3); color: var(--warn); }
+    .bleed-badge.danger { background: rgba(197, 48, 48, 0.09); border-color: rgba(197, 48, 48, 0.3); color: var(--danger); }
+    .layer-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .layer-item { display: flex; align-items: center; gap: 6px; padding: 5px 7px; border-radius: var(--radius-sm); background: var(--bg-inset); border: 1px solid var(--border-hair); font-size: 11.5px; font-family: var(--font-mono); cursor: pointer; }
+    .layer-item input { accent-color: var(--copper); }
+    details.advanced-box { border: 1px solid var(--border-hair); border-radius: var(--radius-sm); background: var(--bg-inset); padding: 8px 10px; }
+    details.advanced-box summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--ink-secondary); user-select: none; }
+    details.advanced-box[open] summary { margin-bottom: 10px; }
+    .advanced-body { display: flex; flex-direction: column; gap: 9px; }
+    .vpype-box { background: #201e1b; color: #efeae0; font-family: var(--font-mono); font-size: 11px; padding: 8px 10px; border-radius: var(--radius-sm); word-break: break-all; line-height: 1.45; }
+    .export-actions { display: flex; flex-direction: column; gap: 7px; }
+    .toast { position: fixed; right: 20px; bottom: 20px; padding: 9px 14px; border-radius: var(--radius-sm); background: var(--ink-primary); color: #faf8f3; font-size: 12.5px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22); opacity: 0; transform: translateY(8px); pointer-events: none; transition: opacity 0.2s ease, transform 0.2s ease; z-index: 50; }
+    .toast.show { opacity: 1; transform: translateY(0); }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>Engraving Plotter Studio</h1>
+      <span class="version-tag">v0.3.0 · Mono / CMYK / Spot-Pen SVG</span>
+    </div>
+    <div class="topbar-actions">
+      <button id="btnSampleColor" class="btn btn-sm" type="button">内置彩色样本</button>
+      <button id="btnSampleSphere" class="btn btn-sm" type="button">内置球体样本</button>
+      <button id="btnSampleRelief" class="btn btn-sm" type="button">内置浮雕样本</button>
+      <button id="btnDownloadTop" class="btn btn-primary" type="button">导出 Inkscape SVG</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section class="stage-pane" aria-label="矢量雕刻画布预览">
+      <div class="stage-toolbar">
+        <div class="toolbar-group">
+          <button class="btn-chip zoom-btn active" data-zoom="fit" type="button">适应</button>
+          <button class="btn-chip zoom-btn" data-zoom="1" type="button">100%</button>
+          <button class="btn-chip zoom-btn" data-zoom="2" type="button">200%</button>
+          <button class="btn-chip zoom-btn" data-zoom="3" type="button">300%</button>
+          <button id="btnResetPan" class="btn-chip" type="button">居中</button>
+        </div>
+        <div class="toolbar-group">
+          <label class="toggle-inline"><input id="chkUnderlay" type="checkbox" /><span>原图叠底</span></label>
+          <label class="toggle-inline"><input id="chkTravel" type="checkbox" /><span>抬笔空行程</span></label>
+        </div>
+      </div>
+
+      <div id="canvasFrame" class="canvas-frame" title="可拖放图片至此，放大后可拖拽平移">
+        <canvas id="previewCanvas"></canvas>
+        <div id="progressOverlay" class="progress-overlay" role="status" aria-live="polite">
+          <span id="progressText">正在生成矢量曲线…</span>
+          <div class="progress-bar-track"><div id="progressFill" class="progress-bar-fill"></div></div>
+        </div>
+      </div>
+
+      <div class="telemetry-bar">
+        <div class="metric-box"><div class="metric-label">主体物理尺寸</div><div id="statSubject" class="metric-value">—</div></div>
+        <div class="metric-box"><div class="metric-label">SVG 画幅 (含边距)</div><div id="statCanvas" class="metric-value">—</div></div>
+        <div class="metric-box"><div class="metric-label">矢量路径数</div><div id="statPaths" class="metric-value">—</div></div>
+        <div class="metric-box"><div class="metric-label">落笔 / 空行程</div><div id="statDistance" class="metric-value">—</div></div>
+        <div class="metric-box"><div class="metric-label">预估绘图耗时</div><div id="statTime" class="metric-value">—</div></div>
+      </div>
+    </section>
+
+    <aside class="sidebar">
+      <section class="section">
+        <h2 class="section-title">
+          <span>1. 输入图像</span>
+          <label class="toggle-inline" style="padding:0; font-weight:500; text-transform:none;"><input id="chkAutoCrop" type="checkbox" checked /><span>自动裁去白边</span></label>
+        </h2>
+        <label id="dropzone" class="dropzone" for="fileInput">
+          <div class="dropzone-info">
+            <div id="fileName" class="dropzone-name">点击选择或拖入图片</div>
+            <div id="fileMeta" class="dropzone-meta">支持 JPG / PNG / WebP（本地纯浏览器运算）</div>
+          </div>
+          <span class="btn btn-sm">选择文件</span>
+          <input id="fileInput" type="file" accept="image/*" hidden />
+        </label>
+      </section>
+
+      <section class="section">
+        <h2 class="section-title"><span>2. 色彩模式与雕刻工艺</span></h2>
+        <div class="mode-toggle" role="group" aria-label="色彩拆色模式">
+          <button id="btnModeMono" type="button">单色黑白</button>
+          <button id="btnModeCmyk" type="button">方案1 CMYK</button>
+          <button id="btnModeSpot" class="active" type="button">方案2 专色笔组</button>
+        </div>
+
+        <div id="cmykPanel" class="cmyk-panel hidden">
+          <div class="field">
+            <div class="field-head"><label>网角策略（防龟纹：Y 0° · C 15° · M 75° · K 45°）</label></div>
+            <div class="chip-row">
+              <button class="btn-chip cmyk-mode-chip active" data-cmode="rosette_dedicated" type="button">专用网角玫瑰纹（推荐）</button>
+              <button class="btn-chip cmyk-mode-chip" data-cmode="full_crosshatch" type="button">全通道交叉排线</button>
+            </div>
+          </div>
+          <div class="field">
+            <div class="field-head"><label for="rangeGcr">黑版置换强度 (GCR，减少三色叠泥)</label><span id="valGcr" class="field-val">85%</span></div>
+            <input id="rangeGcr" type="range" min="0" max="100" step="5" value="85" />
+          </div>
+          <div class="cmyk-mult-grid">
+            <label class="num-field"><span>Y 系数</span><input id="multY" type="number" step="0.05" min="0.2" max="1.6" value="1.12" /></label>
+            <label class="num-field"><span>C 系数</span><input id="multC" type="number" step="0.05" min="0.2" max="1.6" value="1.00" /></label>
+            <label class="num-field"><span>M 系数</span><input id="multM" type="number" step="0.05" min="0.2" max="1.6" value="1.00" /></label>
+            <label class="num-field"><span>K 系数</span><input id="multK" type="number" step="0.05" min="0.2" max="1.6" value="0.90" /></label>
+          </div>
+          <label class="toggle-inline" style="padding:0;"><input id="chkRegMarks" type="checkbox" /><span>附加四角套准参考线（带 % 前缀不绘制，单文件合一免校准默认关闭）</span></label>
+        </div>
+
+        <div id="spotPanel" class="cmyk-panel">
+          <div class="field">
+            <div class="field-head"><label for="selectSpotPreset">笔组配色预设（自动按「浅 → 深」分配网角）</label></div>
+            <select id="selectSpotPreset" class="spot-select">
+              <option value="auto_kmeans">智能提取图像主色 (CIELAB K-Means)</option>
+              <option value="riso_3color">Risograph 经典 3 色（黄 · 荧光粉 · 蓝）</option>
+              <option value="vintage_engraving_3">古典铜版 3 色（暖赭 · 普鲁士蓝 · 墨褐）</option>
+              <option value="botanical_5pen">博物手绘 5 支（黄 · 绿 · 玫红 · 钴蓝 · 黑）</option>
+              <option value="stabilo_6pen">常用针管笔 6 支（黄 · 橙 · 品红 · 青 · 绿 · 黑）</option>
+            </select>
+          </div>
+          <div id="spotAutoRow" class="field">
+            <div class="field-head"><label for="rangeSpotCount">自动提取笔数 (2–8 支)</label><span id="valSpotCount" class="field-val">5 支</span></div>
+            <input id="rangeSpotCount" type="range" min="2" max="8" step="1" value="5" />
+          </div>
+          <div class="field">
+            <div class="field-head">
+              <label>当前笔组（点击色块匹配手头真笔）</label>
+              <div style="display:flex; gap:5px;">
+                <button id="btnReExtract" class="btn-chip" type="button">重提主色</button>
+                <button id="btnAddPen" class="btn-chip" type="button">+ 加笔</button>
+              </div>
+            </div>
+            <div id="spotSwatches" class="swatch-list"></div>
+          </div>
+          <div class="field">
+            <div class="field-head"><label>油墨叠印物理模型</label></div>
+            <div class="chip-row">
+              <button class="btn-chip spot-mode-chip active" data-smode="spot_subtractive" type="button">多笔光学混色（透明水性笔）</button>
+              <button class="btn-chip spot-mode-chip" data-smode="spot_partition" type="button">专色独立分区（不透明/版画）</button>
+            </div>
+          </div>
+          <div class="field">
+            <div class="field-head"><label for="rangeSpotMix">双笔混色 / 过渡宽容度</label><span id="valSpotMix" class="field-val">65%</span></div>
+            <input id="rangeSpotMix" type="range" min="0" max="100" step="5" value="65" />
+          </div>
+        </div>
+
+        <div id="workflowList" class="workflow-list" role="radiogroup"></div>
+      </section>
+
+      <section class="section">
+        <h2 class="section-title">
+          <span>3. 主体尺寸 · 画笔粗细 · 网格疏密</span>
+          <div class="unit-switch"><button id="unitIn" class="active" type="button">inch</button><button id="unitMm" type="button">mm</button></div>
+        </h2>
+        <div class="chip-row">
+          <button class="btn-chip size-preset" data-w-in="4.0" data-h-in="6.0" type="button">4"×6"</button>
+          <button class="btn-chip size-preset" data-w-in="5.0" data-h-in="7.0" type="button">5"×7"</button>
+          <button class="btn-chip size-preset" data-w-mm="135" data-h-mm="190" type="button">A5 内框</button>
+          <button class="btn-chip size-preset" data-w-mm="180" data-h-mm="260" type="button">A4 内框</button>
+        </div>
+        <div class="input-row">
+          <label class="num-field"><span id="lblWidth">主体宽度 (inch)</span><input id="inputWidth" type="number" step="0.1" min="0.5" max="600" value="4.25" /></label>
+          <label class="num-field"><span id="lblHeight">主体高度 (inch)</span><input id="inputHeight" type="number" step="0.1" min="0.5" max="600" value="5.20" /></label>
+        </div>
+        <div class="field">
+          <div class="field-head"><label for="rangeMargin">四边画幅留白 (Margin)</label><span id="valMargin" class="field-val">6.0 mm</span></div>
+          <input id="rangeMargin" type="range" min="0" max="25" step="1" value="6" />
+        </div>
+        <div class="field">
+          <div class="field-head"><label for="rangeNib">画笔粗细 (Nib Width)</label><span id="valNib" class="field-val">0.20 mm</span></div>
+          <input id="rangeNib" type="range" min="0.10" max="0.80" step="0.01" value="0.20" />
+          <div class="chip-row">
+            <button class="btn-chip nib-chip" data-nib="0.15" type="button">0.15 (003)</button>
+            <button class="btn-chip nib-chip active" data-nib="0.20" type="button">0.20 (005)</button>
+            <button class="btn-chip nib-chip" data-nib="0.25" type="button">0.25 (01)</button>
+            <button class="btn-chip nib-chip" data-nib="0.35" type="button">0.35 (03)</button>
+            <button class="btn-chip nib-chip" data-nib="0.50" type="button">0.50 钢笔</button>
+          </div>
+        </div>
+        <div class="field">
+          <div class="field-head"><label for="rangePitch">网格疏密 (主线距 Pitch)</label><span id="valPitch" class="field-val">0.42 mm</span></div>
+          <input id="rangePitch" type="range" min="0.24" max="2.20" step="0.02" value="0.42" />
+          <div id="bleedBadge" class="bleed-badge ok"><span id="bleedStatus">防渗墨状态：理想雕版密度</span><span id="bleedRatio" style="font-family:var(--font-mono);">Pitch/Nib = 2.10×</span></div>
+        </div>
+      </section>
+
+      <section class="section">
+        <h2 class="section-title"><span>4. 图层控制与进阶微调</span></h2>
+        <div id="layerChecklist" class="layer-grid"></div>
+        <details class="advanced-box">
+          <summary>展开进阶微调（白场去影 · 锐化 · 角度 · 波形 · 过滤）</summary>
+          <div class="advanced-body">
+            <div class="field"><div class="field-head"><label for="rangeWhitePoint">白场阈值（滤除背景浅灰投影）</label><span id="valWhitePoint" class="field-val">0.91</span></div><input id="rangeWhitePoint" type="range" min="0.78" max="1.00" step="0.01" value="0.91" /></div>
+            <div class="field"><div class="field-head"><label for="rangeUsm">微浮雕锐化 (USM)</label><span id="valUsm" class="field-val">0.80</span></div><input id="rangeUsm" type="range" min="0.0" max="1.4" step="0.05" value="0.80" /></div>
+            <div class="field"><div class="field-head"><label for="rangeCrossAngle">交叉菱形夹角</label><span id="valCrossAngle" class="field-val">48°</span></div><input id="rangeCrossAngle" type="range" min="30" max="90" step="2" value="48" /></div>
+            <div class="field"><div class="field-head"><label for="rangeWaveAmp">波浪振幅 (仅 Wavy 工艺)</label><span id="valWaveAmp" class="field-val">0.85 mm</span></div><input id="rangeWaveAmp" type="range" min="0.0" max="2.5" step="0.05" value="0.85" /></div>
+            <div class="field"><div class="field-head"><label for="rangeMinStroke">最短笔触过滤（减少抬笔）</label><span id="valMinStroke" class="field-val">0.25 mm</span></div><input id="rangeMinStroke" type="range" min="0.05" max="1.50" step="0.05" value="0.25" /></div>
+            <label class="toggle-inline"><input id="chkSortPaths" type="checkbox" checked /><span>启用近邻路径排序（显著缩短抬笔空行程）</span></label>
+          </div>
+        </details>
+      </section>
+
+      <section class="section">
+        <h2 class="section-title"><span>5. 导出 SVG 与 vpype 联用</span></h2>
+        <div class="export-actions">
+          <button id="btnDownloadSvg" class="btn btn-primary" type="button">下载合一 4 层 Inkscape SVG（免校准）</button>
+          <button id="btnDownloadSplit4" class="btn" type="button">分别导出 4 份通道 SVG (Y / C / M / K)</button>
+          <button id="btnCopyVpype" class="btn btn-sm" type="button">复制推荐 vpype 预处理命令</button>
+        </div>
+        <div id="vpypeSnippet" class="vpype-box"></div>
+      </section>
+    </aside>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const WORKFLOW_PRESETS = {
+        '01_baseline_3band_tonal': {
+          id: '01_baseline_3band_tonal',
+          name: '1. 基础 3 层 Tonal Band',
+          desc: '经典三档明度阈值直排交叉，路径少、绘制极快，适合粗笔头或速写版画风格。',
+          defaultPitchMm: 1.0, defaultNibMm: 0.25, defaultCrossAngle: 50, defaultWaveAmpMm: 0.0, defaultMinStrokeMm: 0.35
+        },
+        '02_fine_7level_tonal_band': {
+          id: '02_fine_7level_tonal_band',
+          name: '2. 高精 7 级倍频 Tonal Band',
+          desc: '同向 4p→2p→1p 渐进倍频细分 + 48° 菱形交叉 + 亚像素精准截断，细节锐利无阶梯断层。',
+          defaultPitchMm: 0.42, defaultNibMm: 0.20, defaultCrossAngle: 48, defaultWaveAmpMm: 0.0, defaultMinStrokeMm: 0.25
+        },
+        '03_fine_wavy_banknote': {
+          id: '03_fine_wavy_banknote',
+          name: '3. 高精 7 级钞票风 Wavy Screen',
+          desc: '平滑谐波波浪三次贝塞尔曲线 + 7 级倍频细分 + 菱形波浪交叉，古典钢版雕花韵味。',
+          defaultPitchMm: 0.42, defaultNibMm: 0.20, defaultCrossAngle: 48, defaultWaveAmpMm: 0.85, defaultMinStrokeMm: 0.25
+        },
+        '04_fine_wavy_relief_feathered': {
+          id: '04_fine_wavy_relief_feathered',
+          name: '4. 浮雕弯曲 Wavy + 高光羽化',
+          desc: '低频浮雕位移让波浪轻贴立体起伏，高光过渡带自动拆分为细碎雕版短线柔滑入白。',
+          defaultPitchMm: 0.40, defaultNibMm: 0.18, defaultCrossAngle: 48, defaultWaveAmpMm: 0.65, defaultMinStrokeMm: 0.22
+        }
+      };
+
+      const CMYK_CHANNELS = [
+        { key: 'Y', id: 'cmyk-1-yellow',  label: '1 - Yellow (Y · 0°)',   angleDeg: 0,  stroke: '#f5c400', rgb: [250, 212, 18] },
+        { key: 'C', id: 'cmyk-2-cyan',    label: '2 - Cyan (C · 15°)',    angleDeg: 15, stroke: '#00a3e0', rgb: [12, 168, 224] },
+        { key: 'M', id: 'cmyk-3-magenta', label: '3 - Magenta (M · 75°)', angleDeg: 75, stroke: '#e11d74', rgb: [226, 36, 122] },
+        { key: 'K', id: 'cmyk-4-black',   label: '4 - Black (K · 45°)',   angleDeg: 45, stroke: '#151412', rgb: [26, 24, 22] }
+      ];
+
+      const yieldFrame = () => new Promise(r => setTimeout(r, 0));
+
+      function boxBlurSeparable(src, w, h, radius) {
+        if (radius <= 0) return new Float32Array(src);
+        const tmp = new Float32Array(w * h);
+        const out = new Float32Array(w * h);
+        const win = 2 * radius + 1;
+        for (let y = 0; y < h; y++) {
+          const row = y * w;
+          let sum = 0;
+          for (let k = -radius; k <= radius; k++) sum += src[row + Math.max(0, Math.min(w - 1, k))];
+          for (let x = 0; x < w; x++) {
+            tmp[row + x] = sum / win;
+            sum += src[row + Math.min(w - 1, x + radius + 1)] - src[row + Math.max(0, x - radius)];
+          }
+        }
+        for (let x = 0; x < w; x++) {
+          let sum = 0;
+          for (let k = -radius; k <= radius; k++) sum += tmp[Math.max(0, Math.min(h - 1, k)) * w + x];
+          for (let y = 0; y < h; y++) {
+            out[y * w + x] = sum / win;
+            sum += tmp[Math.min(h - 1, y + radius + 1) * w + x] - tmp[Math.max(0, y - radius) * w + x];
+          }
+        }
+        return out;
+      }
+
+      function preprocessLuminance(rawGray, w, h, opts) {
+        const n = w * h;
+        const base = new Float32Array(n);
+        for (let i = 0; i < n; i++) base[i] = rawGray[i] / 255.0;
+        const usmRadius = opts.usmRadius ?? Math.max(3, Math.round(6 * (w / 900)));
+        const usmAmount = opts.usmAmount ?? 0.78;
+        const blurSmall = usmAmount > 0.01 ? boxBlurSeparable(boxBlurSeparable(base, w, h, usmRadius), w, h, usmRadius) : base;
+        const reliefRad = Math.max(8, Math.round(24 * (w / 900)));
+        const reliefField = opts.needRelief ? boxBlurSeparable(boxBlurSeparable(base, w, h, reliefRad), w, h, reliefRad) : base;
+        const lum = new Float32Array(n);
+        const bp = opts.blackPoint ?? 0.03, wp = opts.whitePoint ?? 0.94, gm = opts.gamma ?? 1.05;
+        const span = Math.max(0.02, wp - bp);
+        for (let i = 0; i < n; i++) {
+          let v = base[i] + usmAmount * (base[i] - blurSmall[i]);
+          v = Math.max(0, Math.min(1, (v - bp) / span));
+          lum[i] = Math.pow(v, gm);
+        }
+        return { lum, reliefField };
+      }
+
+      function sampleBilinear(arr, w, h, x, y) {
+        const cx = Math.max(0, Math.min(w - 1.0001, x));
+        const cy = Math.max(0, Math.min(h - 1.0001, y));
+        const x0 = cx | 0, y0 = cy | 0, fx = cx - x0, fy = cy - y0, i00 = y0 * w + x0;
+        return arr[i00] * (1 - fx) * (1 - fy) + arr[i00 + 1] * fx * (1 - fy) + arr[i00 + w] * (1 - fx) * fy + arr[i00 + w + 1] * fx * fy;
+      }
+
+      async function generateInterleavedScreenPassAsync(lum, reliefField, w, h, params, isCancelled) {
+        const {
+          angleDeg, pitchPx, octaveThresholds, waveAmpPx = 0, waveLenPx = 80, wavePhaseStep = 0,
+          reliefDispPx = 0, stepPx = 0.9, minLenPx = 1.2, dashFeatherBand = 0, dashPeriodPx = 8.0
+        } = params;
+
+        const rad = (angleDeg * Math.PI) / 180;
+        const ux = Math.cos(rad), uy = Math.sin(rad), nx = -uy, ny = ux;
+        const cx = w * 0.5, cy = h * 0.5, halfDiag = Math.hypot(w, h) * 0.52;
+        const kFreq = waveLenPx > 0 ? (2 * Math.PI) / waveLenPx : 0;
+        const paths = [];
+        let lineIdx = 0;
+        let lastYield = performance.now();
+
+        function evalPoint(offset, s, phase) {
+          const wOff = waveAmpPx !== 0 ? Math.sin(s * kFreq + phase) * waveAmpPx : 0;
+          let px = cx + ux * s + nx * (offset + wOff);
+          let py = cy + uy * s + ny * (offset + wOff);
+          if (reliefDispPx !== 0 && px >= 0 && px < w - 1 && py >= 0 && py < h - 1) {
+            const margin = Math.max(12, Math.abs(reliefDispPx) * 2.5);
+            const edgeFade = Math.min(1, Math.min(px, w - 1 - px) / margin, Math.min(py, h - 1 - py) / margin);
+            const bend = (sampleBilinear(reliefField, w, h, px, py) - 0.5) * reliefDispPx * Math.max(0, edgeFade);
+            px += nx * bend; py += ny * bend;
+          }
+          return [px, py];
+        }
+
+        function evalInside(offset, s, phase, thresh, isOuterOctave) {
+          const [px, py] = evalPoint(offset, s, phase);
+          if (px < 1 || px >= w - 2 || py < 1 || py >= h - 2) return { ok: false, px, py };
+          const lv = sampleBilinear(lum, w, h, px, py);
+          if (dashFeatherBand > 0 && isOuterOctave && lv > thresh - dashFeatherBand && lv < thresh + dashFeatherBand * 0.7) {
+            const frac = (lv - (thresh - dashFeatherBand)) / (dashFeatherBand * 1.7);
+            const phaseDash = ((s + lineIdx * 2.7) % dashPeriodPx + dashPeriodPx) % dashPeriodPx;
+            return { ok: phaseDash / dashPeriodPx <= Math.max(0, 1 - frac), px, py };
+          }
+          return { ok: lv < thresh, px, py };
+        }
+
+        function refineCrossing(offset, sA, sB, phase, thresh, targetInside) {
+          let lo = sA, hi = sB;
+          for (let it = 0; it < 5; it++) {
+            const mid = 0.5 * (lo + hi);
+            const [mx, my] = evalPoint(offset, mid, phase);
+            const inside = mx >= 1 && mx < w - 2 && my >= 1 && my < h - 2 && sampleBilinear(lum, w, h, mx, my) < thresh;
+            if (inside === targetInside) hi = mid; else lo = mid;
+          }
+          return evalPoint(offset, 0.5 * (lo + hi), phase);
+        }
+
+        function pushIfLong(pts) {
+          if (pts.length < 2) return;
+          let len = 0;
+          for (let i = 1; i < pts.length; i++) {
+            len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+            if (len >= minLenPx) { paths.push(pts); return; }
+          }
+        }
+
+        for (let offset = -halfDiag; offset <= halfDiag; offset += pitchPx, lineIdx++) {
+          if ((lineIdx & 15) === 0 && performance.now() - lastYield > 14) {
+            await yieldFrame();
+            if (isCancelled()) return null;
+            lastYield = performance.now();
+          }
+          const slot = lineIdx % octaveThresholds.length;
+          const thresh = octaveThresholds[slot];
+          if (thresh <= 0) continue;
+          const isOuterOctave = slot === 0;
+          const phase = lineIdx * wavePhaseStep;
+          let cur = [], prevOk = false, prevS = -halfDiag;
+          for (let s = -halfDiag; s <= halfDiag; s += stepPx) {
+            const res = evalInside(offset, s, phase, thresh, isOuterOctave);
+            if (res.ok) {
+              if (!prevOk) {
+                const pStart = (s > -halfDiag && !(dashFeatherBand > 0 && isOuterOctave))
+                  ? refineCrossing(offset, prevS, s, phase, thresh, true) : [res.px, res.py];
+                cur = [pStart, [res.px, res.py]];
+              } else cur.push([res.px, res.py]);
+            } else if (prevOk) {
+              const pEnd = !(dashFeatherBand > 0 && isOuterOctave)
+                ? refineCrossing(offset, prevS, s, phase, thresh, false) : cur[cur.length - 1];
+              cur.push(pEnd); pushIfLong(cur); cur = [];
+            }
+            prevOk = res.ok; prevS = s;
+          }
+          if (prevOk && cur.length >= 2) pushIfLong(cur);
+        }
+        return paths;
+      }
+
+      function rdpSimplify(pts, eps) {
+        if (pts.length <= 2) return pts;
+        let maxD = 0, idx = 0;
+        const [x1, y1] = pts[0], [x2, y2] = pts[pts.length - 1];
+        const dx = x2 - x1, dy = y2 - y1, len2 = dx * dx + dy * dy;
+        for (let i = 1; i < pts.length - 1; i++) {
+          const [px, py] = pts[i];
+          const d = len2 < 1e-9 ? Math.hypot(px - x1, py - y1)
+            : (() => { const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / len2)); return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy)); })();
+          if (d > maxD) { maxD = d; idx = i; }
+        }
+        if (maxD > eps) return rdpSimplify(pts.slice(0, idx + 1), eps).slice(0, -1).concat(rdpSimplify(pts.slice(idx), eps));
+        return [pts[0], pts[pts.length - 1]];
+      }
+
+      function sortPathsSpatial(paths, widthMm, heightMm) {
+        const n = paths.length;
+        if (n <= 1) return paths;
+        const cell = Math.max(4, Math.sqrt((widthMm * heightMm) / Math.max(1, n)) * 2.2);
+        const gw = Math.max(1, Math.ceil(widthMm / cell) + 1), gh = Math.max(1, Math.ceil(heightMm / cell) + 1);
+        const grid = Array.from({ length: gw * gh }, () => []);
+        const endpoints = new Float32Array(n * 4);
+        for (let i = 0; i < n; i++) {
+          const p = paths[i], s = p[0], e = p[p.length - 1];
+          endpoints[i * 4] = s[0]; endpoints[i * 4 + 1] = s[1]; endpoints[i * 4 + 2] = e[0]; endpoints[i * 4 + 3] = e[1];
+          const csx = Math.max(0, Math.min(gw - 1, Math.floor(s[0] / cell))), csy = Math.max(0, Math.min(gh - 1, Math.floor(s[1] / cell)));
+          grid[csy * gw + csx].push(i);
+          const cex = Math.max(0, Math.min(gw - 1, Math.floor(e[0] / cell))), cey = Math.max(0, Math.min(gh - 1, Math.floor(e[1] / cell)));
+          if (cex !== csx || cey !== csy) grid[cey * gw + cex].push(i);
+        }
+        const used = new Uint8Array(n), out = new Array(n);
+        let cx = 0, cy = 0, fallbackPtr = 0;
+        for (let k = 0; k < n; k++) {
+          const gx0 = Math.max(0, Math.min(gw - 1, Math.floor(cx / cell))), gy0 = Math.max(0, Math.min(gh - 1, Math.floor(cy / cell)));
+          let best = -1, bestD = Infinity, rev = false;
+          for (let rad = 0; rad <= 5 && best === -1; rad++) {
+            const yMin = Math.max(0, gy0 - rad), yMax = Math.min(gh - 1, gy0 + rad);
+            const xMin = Math.max(0, gx0 - rad), xMax = Math.min(gw - 1, gx0 + rad);
+            for (let gy = yMin; gy <= yMax; gy++) {
+              for (let gx = xMin; gx <= xMax; gx++) {
+                if (rad > 0 && gy > yMin && gy < yMax && gx > xMin && gx < xMax) continue;
+                const bucket = grid[gy * gw + gx];
+                for (let b = 0; b < bucket.length; b++) {
+                  const idx = bucket[b];
+                  if (used[idx]) continue;
+                  const d0 = (endpoints[idx * 4] - cx) ** 2 + (endpoints[idx * 4 + 1] - cy) ** 2;
+                  if (d0 < bestD) { bestD = d0; best = idx; rev = false; }
+                  const d1 = (endpoints[idx * 4 + 2] - cx) ** 2 + (endpoints[idx * 4 + 3] - cy) ** 2;
+                  if (d1 < bestD) { bestD = d1; best = idx; rev = true; }
+                }
+              }
+            }
+          }
+          if (best === -1) { while (fallbackPtr < n && used[fallbackPtr]) fallbackPtr++; best = fallbackPtr; rev = false; }
+          used[best] = 1;
+          const chosen = rev ? paths[best].slice().reverse() : paths[best];
+          out[k] = chosen;
+          const end = chosen[chosen.length - 1];
+          cx = end[0]; cy = end[1];
+        }
+        return out;
+      }
+
+      function polylineToSvgPathD(ptsMm, useBezier) {
+        if (ptsMm.length < 2) return '';
+        const f = v => v.toFixed(2);
+        let d = `M${f(ptsMm[0][0])},${f(ptsMm[0][1])}`;
+        if (!useBezier || ptsMm.length === 2) {
+          for (let i = 1; i < ptsMm.length; i++) d += `L${f(ptsMm[i][0])},${f(ptsMm[i][1])}`;
+          return d;
+        }
+        const tension = 0.2;
+        for (let i = 0; i < ptsMm.length - 1; i++) {
+          const p0 = ptsMm[Math.max(0, i - 1)], p1 = ptsMm[i], p2 = ptsMm[i + 1], p3 = ptsMm[Math.min(ptsMm.length - 1, i + 2)];
+          d += `C${f(p1[0] + (p2[0] - p0[0]) * tension)},${f(p1[1] + (p2[1] - p0[1]) * tension)} ${f(p2[0] - (p3[0] - p1[0]) * tension)},${f(p2[1] - (p3[1] - p1[1]) * tension)} ${f(p2[0])},${f(p2[1])}`;
+        }
+        return d;
+      }
+
+      async function generateEngravingAsync(rawGray, w, h, config, onProgress, isCancelled) {
+        const {
+          preset = '03_fine_wavy_banknote', subjectWidthMm = 108.0, marginMm = 6.0, pitchMm = 0.42, nibMm = 0.20,
+          crossAngleDeg = 48, waveAmpMm = 0.85, whitePoint = 0.92, blackPoint = 0.03, usmAmount = 0.8,
+          gamma = 1.06, minStrokeMm = 0.25, sortPaths = true, baseAngleDeg = null, singleAngleMode = false
+        } = config;
+
+        const subjectHeightMm = subjectWidthMm * (h / w);
+        const canvasWidthMm = subjectWidthMm + marginMm * 2;
+        const canvasHeightMm = subjectHeightMm + marginMm * 2;
+        const pxToMm = subjectWidthMm / w;
+        const pitchPx = Math.max(0.8, pitchMm / pxToMm);
+        const minLenPx = Math.max(0.5, minStrokeMm / pxToMm);
+        const waveLenPx = Math.max(8, pitchMm * 36) / pxToMm;
+        const waveAmpPx = waveAmpMm / pxToMm;
+
+        const isBaseline = preset === '01_baseline_3band_tonal';
+        const isWavy = preset === '03_fine_wavy_banknote' || preset === '04_fine_wavy_relief_feathered';
+        const isRelief = preset === '04_fine_wavy_relief_feathered';
+
+        if (onProgress) onProgress(0.08, '预处理明度与微浮雕锐化…');
+        await yieldFrame();
+        if (isCancelled()) return null;
+
+        const { lum, reliefField } = preprocessLuminance(rawGray, w, h, {
+          usmAmount: isBaseline ? 0 : usmAmount,
+          gamma: isBaseline ? 1.0 : gamma,
+          blackPoint: isBaseline ? 0.0 : blackPoint,
+          whitePoint,
+          needRelief: isRelief
+        });
+
+        const useBezier = isWavy;
+        const defaultBaseAng = isBaseline ? -22 : isWavy ? (isRelief ? -10 : -14) : -18;
+        const baseAng = baseAngleDeg !== null && baseAngleDeg !== undefined ? baseAngleDeg : defaultBaseAng;
+
+        let passConfigs;
+        if (singleAngleMode) {
+          const rDisp = isRelief ? (pitchMm * 6.5) / pxToMm : 0;
+          const dashBand = isRelief ? 0.05 : 0;
+          const dashPer = isRelief ? (pitchMm * 4.0) / pxToMm : 8;
+          passConfigs = [
+            { id: 'layer-1-primary', label: '1 - Dedicated Plate Octaves', angleDeg: baseAng, pitchPx, octaveThresholds: isBaseline ? [0.76, 0.42] : [0.91, 0.52, 0.74, 0.52], waveAmpPx: isWavy ? waveAmpPx : 0, waveLenPx, wavePhaseStep: isWavy ? 0.04 : 0, reliefDispPx: rDisp, dashFeatherBand: dashBand, dashPeriodPx: dashPer, stepPx: 0.90, minLenPx },
+            { id: 'layer-2-deep-sat', label: '2 - Deep Saturation Accent', angleDeg: baseAng + crossAngleDeg, pitchPx: pitchPx * 1.18, octaveThresholds: [0.26], waveAmpPx: isWavy ? waveAmpPx * 0.7 : 0, waveLenPx: waveLenPx * 1.1, wavePhaseStep: isWavy ? -0.03 : 0, reliefDispPx: rDisp * 0.5, stepPx: 0.95, minLenPx }
+          ];
+        } else if (isBaseline) {
+          passConfigs = [
+            { id: 'layer-1-primary', label: '1 - Primary Hatch', angleDeg: baseAng, pitchPx, octaveThresholds: [0.80], stepPx: 0.95, minLenPx },
+            { id: 'layer-2-cross', label: '2 - Cross Hatch', angleDeg: baseAng + crossAngleDeg, pitchPx: pitchPx * 1.05, octaveThresholds: [0.48], stepPx: 0.95, minLenPx },
+            { id: 'layer-3-shadow', label: '3 - Core Shadow', angleDeg: baseAng - crossAngleDeg, pitchPx: pitchPx * 1.10, octaveThresholds: [0.22], stepPx: 1.0, minLenPx }
+          ];
+        } else {
+          const rDisp = isRelief ? (pitchMm * 7.6) / pxToMm : 0;
+          const dashBand = isRelief ? 0.05 : 0;
+          const dashPer = isRelief ? (pitchMm * 4.0) / pxToMm : 8;
+          passConfigs = [
+            { id: 'layer-1-primary', label: '1 - Primary Octaves (4p-2p-1p)', angleDeg: baseAng, pitchPx, octaveThresholds: [0.89, 0.64, 0.77, 0.64], waveAmpPx: isWavy ? waveAmpPx : 0, waveLenPx, wavePhaseStep: isWavy ? 0.04 : 0, reliefDispPx: rDisp, dashFeatherBand: dashBand, dashPeriodPx: dashPer, stepPx: 0.90, minLenPx },
+            { id: 'layer-2-lozenge', label: '2 - Lozenge Cross-Hatch', angleDeg: baseAng + crossAngleDeg, pitchPx: pitchPx * 1.04, octaveThresholds: [0.51, 0.37], waveAmpPx: isWavy ? waveAmpPx * 0.82 : 0, waveLenPx: waveLenPx * 1.08, wavePhaseStep: isWavy ? -0.035 : 0, reliefDispPx: rDisp * 0.72, stepPx: 0.92, minLenPx },
+            { id: 'layer-3-core-shadow', label: '3 - Core Shadow Bisector', angleDeg: baseAng - crossAngleDeg, pitchPx: pitchPx * 1.08, octaveThresholds: [0.25, 0.16], waveAmpPx: isWavy ? waveAmpPx * 0.68 : 0, waveLenPx: waveLenPx * 1.16, wavePhaseStep: isWavy ? 0.025 : 0, reliefDispPx: rDisp * 0.45, stepPx: 1.0, minLenPx: minLenPx * 1.08 },
+            { id: 'layer-4-deep-occlusion', label: '4 - Deep Occlusion Accent', angleDeg: baseAng + 90, pitchPx: pitchPx * 1.12, octaveThresholds: [0.10], waveAmpPx: isWavy ? waveAmpPx * 0.45 : 0, waveLenPx: waveLenPx * 1.25, stepPx: 1.05, minLenPx: minLenPx * 1.15 }
+          ];
+        }
+
+        const rdpEpsMm = useBezier ? 0.03 : 0.04;
+        const layers = [];
+        let totalPaths = 0, penDownMm = 0, penUpMm = 0, lastPt = [marginMm, marginMm];
+
+        for (let pIdx = 0; pIdx < passConfigs.length; pIdx++) {
+          const cfg = passConfigs[pIdx];
+          if (onProgress) onProgress(0.15 + (pIdx / passConfigs.length) * 0.75, `生成图层 ${cfg.label}…`);
+          const rawPx = await generateInterleavedScreenPassAsync(lum, reliefField, w, h, cfg, isCancelled);
+          if (!rawPx) return null;
+          const pathsMm = new Array(rawPx.length);
+          for (let i = 0; i < rawPx.length; i++) {
+            const poly = rawPx[i], mmPoly = new Array(poly.length);
+            for (let k = 0; k < poly.length; k++) mmPoly[k] = [marginMm + poly[k][0] * pxToMm, marginMm + poly[k][1] * pxToMm];
+            pathsMm[i] = rdpSimplify(mmPoly, rdpEpsMm);
+          }
+          const ordered = sortPaths ? sortPathsSpatial(pathsMm, canvasWidthMm, canvasHeightMm) : pathsMm;
+          for (let i = 0; i < ordered.length; i++) {
+            const poly = ordered[i];
+            totalPaths++;
+            penUpMm += Math.hypot(poly[0][0] - lastPt[0], poly[0][1] - lastPt[1]);
+            for (let k = 1; k < poly.length; k++) penDownMm += Math.hypot(poly[k][0] - poly[k - 1][0], poly[k][1] - poly[k - 1][1]);
+            lastPt = poly[poly.length - 1];
+          }
+          layers.push({ id: cfg.id, label: cfg.label, pathsMm: ordered });
+        }
+
+        const estSeconds = Math.round(penDownMm / 38 + penUpMm / 130 + totalPaths * 0.09);
+        return {
+          layers, useBezier, nibMm,
+          subjectWidthMm: +subjectWidthMm.toFixed(2), subjectHeightMm: +subjectHeightMm.toFixed(2),
+          canvasWidthMm: +canvasWidthMm.toFixed(2), canvasHeightMm: +canvasHeightMm.toFixed(2),
+          marginMm: +marginMm.toFixed(2),
+          stats: { totalPaths, penDownMeters: +(penDownMm / 1000).toFixed(2), penUpMeters: +(penUpMm / 1000).toFixed(2), estSeconds }
+        };
+      }
+
+      function separateRgbToCmyk(pixels, w, h, opts = {}) {
+        const { gcr = 0.85, kStart = 0.05, kGamma = 1.12, minInkCutoff = 0.06, multipliers = { C: 1.0, M: 1.0, Y: 1.12, K: 0.90 }, whiteClean = 0.94 } = opts;
+        const n = w * h;
+        const Y = new Uint8Array(n), C = new Uint8Array(n), M = new Uint8Array(n), K = new Uint8Array(n);
+        for (let i = 0; i < n; i++) {
+          const off = i * 4, r = pixels[off] / 255, g = pixels[off + 1] / 255, b = pixels[off + 2] / 255;
+          const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          if (luma >= whiteClean && (Math.max(r, g, b) - Math.min(r, g, b)) < 0.08) { Y[i] = C[i] = M[i] = K[i] = 255; continue; }
+          const cRaw = 1 - r, mRaw = 1 - g, yRaw = 1 - b, grayComp = Math.min(cRaw, mRaw, yRaw);
+          let kVal = 0;
+          if (grayComp > kStart && gcr > 0) kVal = gcr * Math.pow((grayComp - kStart) / Math.max(0.01, 1 - kStart), kGamma);
+          let cVal = Math.max(0, Math.min(1, (cRaw - kVal * 0.95) * (multipliers.C ?? 1.0)));
+          let mVal = Math.max(0, Math.min(1, (mRaw - kVal * 0.95) * (multipliers.M ?? 1.0)));
+          let yVal = Math.max(0, Math.min(1, (yRaw - kVal * 0.95) * (multipliers.Y ?? 1.12)));
+          let kOut = Math.max(0, Math.min(1, kVal * (multipliers.K ?? 0.90)));
+          if (cVal < minInkCutoff) cVal = 0;
+          if (mVal < minInkCutoff) mVal = 0;
+          if (yVal < minInkCutoff) yVal = 0;
+          if (kOut < minInkCutoff * 0.7) kOut = 0;
+          Y[i] = Math.round((1 - yVal) * 255); C[i] = Math.round((1 - cVal) * 255); M[i] = Math.round((1 - mVal) * 255); K[i] = Math.round((1 - kOut) * 255);
+        }
+        return { Y, C, M, K };
+      }
+
+      async function generateCmykEngravingAsync(pixels, w, h, config, onProgress, isCancelled) {
+        const { cmykMode = 'rosette_dedicated', gcr = 0.85, kStart = 0.05, kGamma = 1.12, multipliers = { C: 1.0, M: 1.0, Y: 1.12, K: 0.90 }, ...baseCfg } = config;
+        if (onProgress) onProgress(0.05, 'CMYK 四色分离与 GCR 黑版置换…');
+        await yieldFrame();
+        if (isCancelled()) return null;
+
+        const plates = separateRgbToCmyk(pixels, w, h, { gcr, kStart, kGamma, multipliers, whiteClean: baseCfg.whitePoint ?? 0.94 });
+        const singleAngleMode = cmykMode === 'rosette_dedicated';
+        const platePitchMm = singleAngleMode ? (baseCfg.pitchMm ?? 0.42) : (baseCfg.pitchMm ?? 0.42) * 1.32;
+
+        const channelLayers = [];
+        let totalPaths = 0, penDownMeters = 0, penUpMeters = 0, estSeconds = 0, meta = null;
+
+        for (let idx = 0; idx < CMYK_CHANNELS.length; idx++) {
+          const ch = CMYK_CHANNELS[idx];
+          if (onProgress) onProgress(0.12 + (idx / 4) * 0.82, `渲染通道 ${ch.label}…`);
+          const chRes = await generateEngravingAsync(
+            plates[ch.key], w, h,
+            { ...baseCfg, pitchMm: platePitchMm, baseAngleDeg: ch.angleDeg, singleAngleMode, whitePoint: 0.96, blackPoint: 0.02 },
+            null, isCancelled
+          );
+          if (!chRes) return null;
+          if (!meta) meta = chRes;
+          const mergedPaths = [];
+          for (const l of chRes.layers) for (let i = 0; i < l.pathsMm.length; i++) mergedPaths.push(l.pathsMm[i]);
+          channelLayers.push({ id: ch.id, key: ch.key, label: ch.label, angleDeg: ch.angleDeg, stroke: ch.stroke, rgb: ch.rgb, pathsMm: mergedPaths, stats: chRes.stats });
+          totalPaths += chRes.stats.totalPaths;
+          penDownMeters += chRes.stats.penDownMeters;
+          penUpMeters += chRes.stats.penUpMeters;
+          estSeconds += chRes.stats.estSeconds;
+        }
+        return {
+          isCmyk: true, cmykMode, layers: channelLayers, useBezier: meta.useBezier, nibMm: meta.nibMm,
+          subjectWidthMm: meta.subjectWidthMm, subjectHeightMm: meta.subjectHeightMm,
+          canvasWidthMm: meta.canvasWidthMm, canvasHeightMm: meta.canvasHeightMm, marginMm: meta.marginMm,
+          stats: { totalPaths, penDownMeters: +penDownMeters.toFixed(2), penUpMeters: +penUpMeters.toFixed(2), estSeconds }
+        };
+      }
+
+      function buildRegistrationMarksSvg(cw, ch, marginMm) {
+        const r = Math.min(3.0, Math.max(1.8, marginMm * 0.45)), o = Math.max(2.0, marginMm * 0.5);
+        const corners = [[o, o], [cw - o, o], [o, ch - o], [cw - o, ch - o]];
+        const lines = [`  <g id="layer-reg-marks" inkscape:groupmode="layer" inkscape:label="% Registration Marks (套准参考-不绘制)" fill="none" stroke="#888888" stroke-width="0.15" stroke-linecap="round">`];
+        for (const [cx, cy] of corners) {
+          lines.push(`    <path d="M${(cx - r).toFixed(2)},${cy.toFixed(2)}L${(cx + r).toFixed(2)},${cy.toFixed(2)}"/>`);
+          lines.push(`    <path d="M${cx.toFixed(2)},${(cy - r).toFixed(2)}L${cx.toFixed(2)},${(cy + r).toFixed(2)}"/>`);
+        }
+        lines.push(`  </g>`);
+        return lines.join('\n');
+      }
+
+      function buildSvg(result, opts = {}) {
+        const { visibleLayerIds = null, channelKey = null, includeRegistration = false } = opts;
+        const { layers, useBezier, nibMm, canvasWidthMm, canvasHeightMm, marginMm, isCmyk } = result;
+        const parts = [
+          `<?xml version="1.0" encoding="UTF-8"?>`,
+          `<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${canvasWidthMm.toFixed(2)}mm" height="${canvasHeightMm.toFixed(2)}mm" viewBox="0 0 ${canvasWidthMm.toFixed(2)} ${canvasHeightMm.toFixed(2)}">`
+        ];
+        for (const layer of layers) {
+          if (channelKey && layer.key !== channelKey) continue;
+          if (visibleLayerIds && !visibleLayerIds.has(layer.id)) continue;
+          if (!layer.pathsMm.length) continue;
+          parts.push(`  <g id="${layer.id}" inkscape:groupmode="layer" inkscape:label="${layer.label}" fill="none" stroke="${layer.stroke || '#151412'}" stroke-width="${nibMm.toFixed(2)}" stroke-linecap="round" stroke-linejoin="round">`);
+          for (let i = 0; i < layer.pathsMm.length; i++) parts.push(`    <path d="${polylineToSvgPathD(layer.pathsMm[i], useBezier)}"/>`);
+          parts.push(`  </g>`);
+        }
+        if (isCmyk && includeRegistration && marginMm >= 3) parts.push(buildRegistrationMarksSvg(canvasWidthMm, canvasHeightMm, marginMm));
+        parts.push(`</svg>`);
+        return parts.join('\n');
+      }
+
+      const SPOT_PALETTE_PRESETS = {
+        auto_kmeans: { id: 'auto_kmeans', isAuto: true, colors: ['#f2c929', '#00a3c4', '#d8266c', '#297a48', '#1c1917'] },
+        riso_3color: { id: 'riso_3color', isAuto: false, colors: ['#f5c400', '#e8256f', '#1c57b8'] },
+        vintage_engraving_3: { id: 'vintage_engraving_3', isAuto: false, colors: ['#cf8f32', '#1f5a85', '#241c18'] },
+        botanical_5pen: { id: 'botanical_5pen', isAuto: false, colors: ['#f2c929', '#2b8a4e', '#d62468', '#1d54a8', '#1a1815'] },
+        stabilo_6pen: { id: 'stabilo_6pen', isAuto: false, colors: ['#f5c400', '#ee6b23', '#d6226f', '#0095d9', '#1f8a4c', '#181615'] }
+      };
+
+      function hexToRgb(hex) {
+        const clean = String(hex || '#1a1815').replace('#', '').trim();
+        const full = clean.length === 3 ? clean[0]+clean[0]+clean[1]+clean[1]+clean[2]+clean[2] : clean.padEnd(6, '0').slice(0, 6);
+        const v = parseInt(full, 16);
+        return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+      }
+      function rgbToHex(r, g, b) {
+        const c = v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+        return `#${c(r)}${c(g)}${c(b)}`;
+      }
+      function srgbToLin(c255) { const c = c255 / 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
+      function rgbToLab(r, g, b) {
+        const rl = srgbToLin(r), gl = srgbToLin(g), bl = srgbToLin(b);
+        const f = t => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+        const x = f((rl * 0.4124564 + gl * 0.3575761 + bl * 0.1804375) / 0.95047);
+        const y = f(rl * 0.2126729 + gl * 0.7151522 + bl * 0.0721750);
+        const z = f((rl * 0.0193339 + gl * 0.1191920 + bl * 0.9503041) / 1.08883);
+        return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+      }
+      function rgbToAbsorbance(r, g, b) {
+        const m = 0.055;
+        return [-Math.log(Math.max(m, r / 255)), -Math.log(Math.max(m, g / 255)), -Math.log(Math.max(m, b / 255))];
+      }
+      function prepareSpotPalette(hexColors) {
+        const unique = hexColors.map(h => {
+          const rgb = hexToRgb(h), lab = rgbToLab(rgb[0], rgb[1], rgb[2]);
+          return { hex: rgbToHex(rgb[0], rgb[1], rgb[2]), rgb, lab, abs: rgbToAbsorbance(rgb[0], rgb[1], rgb[2]), chroma: Math.hypot(lab[1], lab[2]) };
+        });
+        unique.sort((a, b) => b.lab[0] - a.lab[0]);
+        const n = unique.length;
+        const map = { 1:[45], 2:[15,60], 3:[0,75,45], 4:[0,15,75,45], 5:[0,18,108,72,45], 6:[0,15,105,75,135,45], 7:[0,20,110,70,155,130,45], 8:[0,18,108,72,162,126,90,45] };
+        const angles = map[n] || Array.from({ length: n }, (_, i) => i === n - 1 ? 45 : Math.round((i * 180) / n));
+        return unique.map((p, idx) => ({ ...p, index: idx, key: `P${idx + 1}`, id: `spot-${idx + 1}-${p.hex.slice(1)}`, angleDeg: angles[idx], label: `${idx + 1} - Pen ${p.hex.toUpperCase()} (${angles[idx]}°)` }));
+      }
+      function extractKMeansPalette(pixels, w, h, numColors = 5, opts = {}) {
+        const { whiteClean = 0.90 } = opts;
+        const k = Math.max(2, Math.min(8, Math.round(numColors)));
+        const totalPx = w * h, stride = Math.max(1, Math.floor(totalPx / 9000));
+        const samplesRgb = [], samplesLab = [];
+        let darkCount = 0;
+        for (let i = 0; i < totalPx; i += stride) {
+          const off = i * 4, r = pixels[off], g = pixels[off + 1], b = pixels[off + 2];
+          const luma = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255, sat = (Math.max(r, g, b) - Math.min(r, g, b)) / 255;
+          if (luma >= whiteClean && sat < 0.09) continue;
+          const lab = rgbToLab(r, g, b), chroma = Math.hypot(lab[1], lab[2]);
+          if (lab[0] > 76 && chroma < 16) continue;
+          if (lab[0] < 24) darkCount++;
+          samplesRgb.push([r, g, b]); samplesLab.push(lab);
+        }
+        if (samplesLab.length < k) return SPOT_PALETTE_PRESETS.botanical_5pen.colors.slice(0, k);
+        const reserveDark = k >= 4 && darkCount / samplesLab.length > 0.04;
+        const kC = reserveDark ? k - 1 : k;
+        const poolIdx = [];
+        for (let i = 0; i < samplesLab.length; i++) {
+          const lab = samplesLab[i];
+          if (reserveDark && lab[0] < 26 && Math.hypot(lab[1], lab[2]) < 18) continue;
+          poolIdx.push(i);
+        }
+        const activeIdx = poolIdx.length >= kC * 4 ? poolIdx : samplesLab.map((_, i) => i);
+        let seed = 13374219;
+        const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+        const centers = [];
+        let bestC = -1, firstI = activeIdx[0];
+        for (let m = 0; m < activeIdx.length; m++) { const c = Math.hypot(samplesLab[activeIdx[m]][1], samplesLab[activeIdx[m]][2]); if (c > bestC) { bestC = c; firstI = activeIdx[m]; } }
+        centers.push(samplesLab[firstI].slice());
+        const dist2 = new Float32Array(activeIdx.length);
+        for (let cIdx = 1; cIdx < kC; cIdx++) {
+          let sumD = 0;
+          for (let m = 0; m < activeIdx.length; m++) {
+            const s = samplesLab[activeIdx[m]]; let minD = Infinity;
+            for (let j = 0; j < centers.length; j++) { const dL = s[0]-centers[j][0], da = s[1]-centers[j][1], db = s[2]-centers[j][2], d = dL*dL*0.45+da*da+db*db; if (d < minD) minD = d; }
+            dist2[m] = minD * (1 + Math.hypot(s[1], s[2]) / 45); sumD += dist2[m];
+          }
+          let target = rand() * sumD, chosen = activeIdx[activeIdx.length - 1];
+          for (let m = 0; m < activeIdx.length; m++) { target -= dist2[m]; if (target <= 0) { chosen = activeIdx[m]; break; } }
+          centers.push(samplesLab[chosen].slice());
+        }
+        const assign = new Int32Array(activeIdx.length);
+        for (let iter = 0; iter < 18; iter++) {
+          const sumL = new Float64Array(kC), sumA = new Float64Array(kC), sumB = new Float64Array(kC), cnt = new Int32Array(kC);
+          for (let m = 0; m < activeIdx.length; m++) {
+            const s = samplesLab[activeIdx[m]]; let best = 0, minD = Infinity;
+            for (let j = 0; j < kC; j++) { const dL = s[0]-centers[j][0], da = s[1]-centers[j][1], db = s[2]-centers[j][2], d = dL*dL*0.45+da*da+db*db; if (d < minD) { minD = d; best = j; } }
+            assign[m] = best; sumL[best] += s[0]; sumA[best] += s[1]; sumB[best] += s[2]; cnt[best]++;
+          }
+          for (let j = 0; j < kC; j++) if (cnt[j] > 0) { centers[j][0] = sumL[j]/cnt[j]; centers[j][1] = sumA[j]/cnt[j]; centers[j][2] = sumB[j]/cnt[j]; }
+        }
+        const hexOut = [];
+        for (let j = 0; j < kC; j++) {
+          const members = [];
+          for (let m = 0; m < activeIdx.length; m++) if (assign[m] === j) members.push(activeIdx[m]);
+          if (!members.length) continue;
+          const meanC = Math.hypot(centers[j][1], centers[j][2]);
+          let rSum = 0, gSum = 0, bSum = 0, wSum = 0;
+          for (const idx of members) {
+            const lab = samplesLab[idx], ch = Math.hypot(lab[1], lab[2]);
+            const wgt = meanC > 16 ? Math.pow(Math.max(0.1, ch / Math.max(1, meanC)), 2.5) : Math.pow(Math.max(0.1, (100 - lab[0]) / 60), 1.8);
+            rSum += samplesRgb[idx][0]*wgt; gSum += samplesRgb[idx][1]*wgt; bSum += samplesRgb[idx][2]*wgt; wSum += wgt;
+          }
+          hexOut.push(rgbToHex(rSum / wSum, gSum / wSum, bSum / wSum));
+        }
+        if (reserveDark) hexOut.push('#1c1917');
+        return prepareSpotPalette(hexOut).map(p => p.hex);
+      }
+
+      async function separateRgbToSpotPlatesAsync(pixels, w, h, pens, opts, isCancelled) {
+        const { spotMode = 'spot_subtractive', mixStrength = 0.65, minInkCutoff = 0.06, whiteClean = 0.94 } = opts;
+        const k = pens.length, n = w * h;
+        const plates = Array.from({ length: k }, () => new Uint8Array(n).fill(255));
+        let lastYield = performance.now();
+
+        if (spotMode === 'spot_subtractive') {
+          const A = pens.map(p => p.abs);
+          const gDiag = Float64Array.from(A, a => Math.max(1e-6, a[0]*a[0] + a[1]*a[1] + a[2]*a[2]));
+          const pairs = [];
+          for (let i = 0; i < k; i++) for (let j = i + 1; j < k; j++) {
+            const gij = A[i][0]*A[j][0] + A[i][1]*A[j][1] + A[i][2]*A[j][2], det = gDiag[i]*gDiag[j] - gij*gij;
+            if (det > 1e-4) pairs.push({ i, j, gii: gDiag[i], gjj: gDiag[j], gij, det });
+          }
+          const mixPenalty = 0.02 + (1 - Math.max(0, Math.min(1, mixStrength))) * 0.42, minR = 0.055;
+          const bDot = new Float64Array(k);
+          for (let idx = 0; idx < n; idx++) {
+            if ((idx & 4095) === 0 && performance.now() - lastYield > 14) { await yieldFrame(); if (isCancelled()) return null; lastYield = performance.now(); }
+            const off = idx * 4, r = pixels[off], g = pixels[off + 1], b = pixels[off + 2];
+            if ((0.2126*r + 0.7152*g + 0.0722*b)/255 >= whiteClean && (Math.max(r,g,b) - Math.min(r,g,b)) < 18) continue;
+            const tr = -Math.log(Math.max(minR, r/255)), tg = -Math.log(Math.max(minR, g/255)), tb = -Math.log(Math.max(minR, b/255));
+            const tNorm2 = tr*tr + tg*tg + tb*tb;
+            if (tNorm2 < 0.004) continue;
+            let bestErr = tNorm2, bestI = -1, bestAI = 0, bestJ = -1, bestAJ = 0;
+            for (let i = 0; i < k; i++) {
+              const bi = A[i][0]*tr + A[i][1]*tg + A[i][2]*tb; bDot[i] = bi;
+              const ai = Math.max(0, Math.min(1, bi / gDiag[i])); if (ai <= 0) continue;
+              const dr = tr - ai*A[i][0], dg = tg - ai*A[i][1], db = tb - ai*A[i][2], err = dr*dr + dg*dg + db*db;
+              if (err < bestErr) { bestErr = err; bestI = i; bestAI = ai; bestJ = -1; bestAJ = 0; }
+            }
+            if (mixStrength > 0.02) {
+              for (let p = 0; p < pairs.length; p++) {
+                const { i, j, gii, gjj, gij, det } = pairs[p], bi = bDot[i], bj = bDot[j];
+                let ai = (gjj*bi - gij*bj) / det, aj = (gii*bj - gij*bi) / det;
+                if (ai < 0) { ai = 0; aj = Math.max(0, Math.min(1, bj / gjj)); } else if (ai > 1) { ai = 1; aj = Math.max(0, Math.min(1, (bj - gij) / gjj)); }
+                if (aj < 0) { aj = 0; ai = Math.max(0, Math.min(1, bi / gii)); } else if (aj > 1) { aj = 1; ai = Math.max(0, Math.min(1, (bi - gij) / gii)); }
+                if (ai <= 0 || aj <= 0) continue;
+                const dr = tr - ai*A[i][0] - aj*A[j][0], dg = tg - ai*A[i][1] - aj*A[j][1], db = tb - ai*A[i][2] - aj*A[j][2];
+                const err = dr*dr + dg*dg + db*db + mixPenalty * (ai * aj);
+                if (err < bestErr) { bestErr = err; bestI = i; bestAI = ai; bestJ = j; bestAJ = aj; }
+              }
+            }
+            if (bestI >= 0 && bestAI >= minInkCutoff) plates[bestI][idx] = Math.round((1 - bestAI) * 255);
+            if (bestJ >= 0 && bestAJ >= minInkCutoff) plates[bestJ][idx] = Math.round((1 - bestAJ) * 255);
+          }
+        } else {
+          const penVec = pens.map(p => [255 - p.rgb[0], 255 - p.rgb[1], 255 - p.rgb[2]]);
+          const penLen2 = penVec.map(v => Math.max(1, v[0]*v[0] + v[1]*v[1] + v[2]*v[2]));
+          const darkestIdx = k - 1, hasKeyPen = pens[darkestIdx].lab[0] < 36 && pens[darkestIdx].chroma < 22;
+          for (let idx = 0; idx < n; idx++) {
+            if ((idx & 4095) === 0 && performance.now() - lastYield > 14) { await yieldFrame(); if (isCancelled()) return null; lastYield = performance.now(); }
+            const off = idx * 4, r = pixels[off], g = pixels[off + 1], b = pixels[off + 2];
+            if ((0.2126*r + 0.7152*g + 0.0722*b)/255 >= whiteClean && (Math.max(r,g,b) - Math.min(r,g,b)) < 18) continue;
+            const pxLab = rgbToLab(r, g, b), wr = 255 - r, wg = 255 - g, wb = 255 - b;
+            let bestK = -1, bestT = 0, bestDist = Infinity, secondK = -1, secondT = 0, secondDist = Infinity;
+            for (let i = 0; i < k; i++) {
+              const v = penVec[i], t = Math.max(0, Math.min(1, (wr*v[0] + wg*v[1] + wb*v[2]) / penLen2[i]));
+              const sLab = rgbToLab(255 - t*v[0], 255 - t*v[1], 255 - t*v[2]);
+              const dL = pxLab[0]-sLab[0], da = pxLab[1]-sLab[1], db = pxLab[2]-sLab[2], dist = dL*dL*0.55 + da*da + db*db;
+              if (dist < bestDist) { secondDist = bestDist; secondK = bestK; secondT = bestT; bestDist = dist; bestK = i; bestT = t; }
+              else if (dist < secondDist) { secondDist = dist; secondK = i; secondT = t; }
+            }
+            if (bestK < 0) continue;
+            const feather = mixStrength * 0.35;
+            if (feather > 0.02 && secondK >= 0 && secondDist < bestDist * (1 + feather * 2.5)) {
+              const w1 = 1 / (bestDist + 6), w2 = 1 / (secondDist + 6), s1 = w1 / (w1 + w2);
+              if (bestT * s1 >= minInkCutoff) plates[bestK][idx] = Math.round((1 - bestT * s1) * 255);
+              if (secondT * (1 - s1) >= minInkCutoff) plates[secondK][idx] = Math.round((1 - secondT * (1 - s1)) * 255);
+            } else if (bestT >= minInkCutoff) plates[bestK][idx] = Math.round((1 - bestT) * 255);
+            if (hasKeyPen && bestK !== darkestIdx) {
+              const v = penVec[bestK], sLab = rgbToLab(255 - bestT*v[0], 255 - bestT*v[1], 255 - bestT*v[2]);
+              const darkDef = (sLab[0] - pxLab[0]) / 100;
+              if (darkDef > 0.09) plates[darkestIdx][idx] = Math.min(plates[darkestIdx][idx], Math.round((1 - Math.min(0.95, darkDef * 1.35)) * 255));
+            }
+          }
+        }
+        return plates;
+      }
+
+      async function generateSpotColorEngravingAsync(pixels, w, h, config, onProgress, isCancelled) {
+        const { paletteColors, numColors = 5, spotMode = 'spot_subtractive', mixStrength = 0.65, ...baseCfg } = config;
+        if (onProgress) onProgress(0.05, '专色笔组 CIELAB 分色计算…');
+        await yieldFrame();
+        if (isCancelled()) return null;
+        const hexList = (paletteColors && paletteColors.length >= 2) ? paletteColors : extractKMeansPalette(pixels, w, h, numColors, { whiteClean: Math.min(0.91, baseCfg.whitePoint ?? 0.91) });
+        const pens = prepareSpotPalette(hexList);
+        const plates = await separateRgbToSpotPlatesAsync(pixels, w, h, pens, { spotMode, mixStrength, whiteClean: baseCfg.whitePoint ?? 0.91 }, isCancelled);
+        if (!plates) return null;
+
+        const channelLayers = [];
+        let totalPaths = 0, penDownMeters = 0, penUpMeters = 0, estSeconds = 0, meta = null;
+        for (let idx = 0; idx < pens.length; idx++) {
+          const pen = pens[idx];
+          if (onProgress) onProgress(0.16 + (idx / pens.length) * 0.78, `渲染笔 ${idx + 1}/${pens.length} (${pen.hex.toUpperCase()} · ${pen.angleDeg}°)…`);
+          const chRes = await generateEngravingAsync(
+            plates[idx], w, h,
+            { ...baseCfg, baseAngleDeg: pen.angleDeg, singleAngleMode: true, whitePoint: 0.96, blackPoint: 0.02 },
+            null, isCancelled
+          );
+          if (!chRes) return null;
+          if (!meta) meta = chRes;
+          const mergedPaths = [];
+          for (const l of chRes.layers) for (let i = 0; i < l.pathsMm.length; i++) mergedPaths.push(l.pathsMm[i]);
+          channelLayers.push({ id: pen.id, key: pen.key, hex: pen.hex, label: pen.label, angleDeg: pen.angleDeg, stroke: pen.hex, rgb: pen.rgb, pathsMm: mergedPaths, stats: chRes.stats });
+          totalPaths += chRes.stats.totalPaths; penDownMeters += chRes.stats.penDownMeters; penUpMeters += chRes.stats.penUpMeters; estSeconds += chRes.stats.estSeconds;
+        }
+        return {
+          isCmyk: true, isSpotColor: true, spotMode, palette: pens.map(p => p.hex),
+          layers: channelLayers, useBezier: meta.useBezier, nibMm: meta.nibMm,
+          subjectWidthMm: meta.subjectWidthMm, subjectHeightMm: meta.subjectHeightMm,
+          canvasWidthMm: meta.canvasWidthMm, canvasHeightMm: meta.canvasHeightMm, marginMm: meta.marginMm,
+          stats: { totalPaths, penDownMeters: +penDownMeters.toFixed(2), penUpMeters: +penUpMeters.toFixed(2), estSeconds }
+        };
+      }
+
+      // ---------------- App State & UI ----------------
+      const INCH_TO_MM = 25.4;
+      const state = {
+        colorMode: 'spot', cmykMode: 'rosette_dedicated', gcr: 0.85,
+        multipliers: { Y: 1.12, C: 1.0, M: 1.0, K: 0.90 }, includeRegistration: false,
+        spotPreset: 'auto_kmeans', spotNumColors: 5, spotMode: 'spot_subtractive', spotMixStrength: 0.65,
+        spotPalette: ['#f2c929', '#2b8a4e', '#d62468', '#1d54a8', '#1a1815'],
+        preset: '03_fine_wavy_banknote', unit: 'in', subjectWidthMm: 108.0, marginMm: 6.0,
+        nibMm: 0.20, pitchMm: 0.42, crossAngleDeg: 48, waveAmpMm: 0.85, whitePoint: 0.91,
+        usmAmount: 0.80, minStrokeMm: 0.25, sortPaths: true, autoCrop: true, underlay: false,
+        showTravel: false, zoomMode: 'fit', panX: 0, panY: 0, sourceName: 'sample_cmyk_bouquet',
+        rawImageCanvas: null, workCanvas: null, workGray: null, workRgba: null, workW: 0, workH: 0,
+        lastResult: null, visibleLayers: new Set()
+      };
+
+      const previewCanvas = document.getElementById('previewCanvas');
+      const previewCtx = previewCanvas.getContext('2d');
+      const canvasFrame = document.getElementById('canvasFrame');
+      const progressOverlay = document.getElementById('progressOverlay');
+      const progressText = document.getElementById('progressText');
+      const progressFill = document.getElementById('progressFill');
+      const toastEl = document.getElementById('toast');
+      let activeJobId = 0, scheduleTimer = null;
+
+      function showToast(msg) {
+        toastEl.textContent = msg; toastEl.classList.add('show');
+        clearTimeout(showToast._t); showToast._t = setTimeout(() => toastEl.classList.remove('show'), 2600);
+      }
+
+      function buildSampleCanvas(kind) {
+        const w = 480, h = 600, c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        const ctx = c.getContext('2d');
+        if (kind === 'color') {
+          ctx.fillStyle = '#fbf9f5'; ctx.fillRect(0, 0, w, h);
+          const drawLeaf = (cx, cy, rx, ry, ang, col) => {
+            ctx.save(); ctx.translate(cx, cy); ctx.rotate(ang);
+            const g = ctx.createLinearGradient(-rx, 0, rx, 0);
+            g.addColorStop(0, '#134e24'); g.addColorStop(0.55, col); g.addColorStop(1, '#79b836');
+            ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+          };
+          drawLeaf(145, 250, 74, 24, -0.45, '#2b7a2e'); drawLeaf(135, 300, 68, 22, -0.18, '#236b27');
+          drawLeaf(335, 255, 72, 23, 0.42, '#2d8232'); drawLeaf(325, 308, 62, 20, 0.12, '#1e5c22'); drawLeaf(245, 220, 56, 20, -1.45, '#2a772e');
+          for (let i = 0; i < 12; i++) {
+            const a = (i / 12) * Math.PI * 2;
+            const g = ctx.createRadialGradient(185 + Math.cos(a) * 26, 175 + Math.sin(a) * 22, 6, 185 + Math.cos(a) * 26, 175 + Math.sin(a) * 22, 42);
+            g.addColorStop(0, '#ff6db8'); g.addColorStop(0.65, '#d81572'); g.addColorStop(1, '#7a0a40');
+            ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(185 + Math.cos(a) * 28, 175 + Math.sin(a) * 24, 34, 24, a, 0, Math.PI * 2); ctx.fill();
+          }
+          ctx.fillStyle = '#ffd11a'; ctx.beginPath(); ctx.arc(185, 175, 16, 0, Math.PI * 2); ctx.fill();
+          for (let i = 0; i < 18; i++) {
+            const a = (i / 18) * Math.PI * 2;
+            ctx.save(); ctx.translate(308 + Math.cos(a) * 44, 208 + Math.sin(a) * 44); ctx.rotate(a);
+            const g = ctx.createLinearGradient(-22, 0, 22, 0);
+            g.addColorStop(0, '#d97706'); g.addColorStop(0.55, '#facc15'); g.addColorStop(1, '#fef08a');
+            ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(0, 0, 26, 10, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+          }
+          const sc = ctx.createRadialGradient(300, 200, 4, 308, 208, 30);
+          sc.addColorStop(0, '#4a2511'); sc.addColorStop(1, '#140c08');
+          ctx.fillStyle = sc; ctx.beginPath(); ctx.arc(308, 208, 27, 0, Math.PI * 2); ctx.fill();
+          ctx.save();
+          ctx.beginPath(); ctx.moveTo(192, 316); ctx.bezierCurveTo(186, 355, 148, 385, 154, 448);
+          ctx.bezierCurveTo(160, 505, 195, 535, 240, 535); ctx.bezierCurveTo(285, 535, 320, 505, 326, 448);
+          ctx.bezierCurveTo(332, 385, 294, 355, 288, 316); ctx.closePath();
+          const vg = ctx.createLinearGradient(150, 316, 330, 535);
+          vg.addColorStop(0, '#0ea5e9'); vg.addColorStop(0.32, '#0284c7'); vg.addColorStop(0.55, '#1d4ed8'); vg.addColorStop(0.85, '#1e3a8a'); vg.addColorStop(1, '#0f172a');
+          ctx.fillStyle = vg; ctx.fill(); ctx.clip();
+          const tg = ctx.createLinearGradient(165, 316, 305, 395);
+          tg.addColorStop(0, '#67e8f9'); tg.addColorStop(0.6, '#06b6d4'); tg.addColorStop(1, '#0e7490');
+          ctx.fillStyle = tg; ctx.fillRect(140, 314, 200, 68);
+          ctx.fillStyle = 'rgba(255,255,255,0.72)'; ctx.beginPath(); ctx.ellipse(196, 425, 14, 44, -0.18, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+          const pg = ctx.createRadialGradient(328, 466, 8, 344, 484, 52);
+          pg.addColorStop(0, '#fb7185'); pg.addColorStop(0.45, '#dc2626'); pg.addColorStop(1, '#6b0f1a');
+          ctx.fillStyle = pg; ctx.beginPath(); ctx.arc(344, 484, 46, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.arc(286, 514, 32, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#fef9c3'; ctx.beginPath(); ctx.arc(286, 514, 25, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#fde047';
+          for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; ctx.beginPath(); ctx.moveTo(286, 514); ctx.arc(286, 514, 21, a + 0.08, a + 0.68); ctx.closePath(); ctx.fill(); }
+          return c;
+        }
+        const img = ctx.createImageData(w, h), d = img.data, lx = -0.58, ly = -0.55, lz = 0.60;
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            const nx = (x / w) * 2 - 1, ny = (y / h) * 2 - 1;
+            let lum = 0.98;
+            if (kind === 'sphere') {
+              const sx = nx / 0.68, sy = (ny + 0.08) / 0.56, r2 = sx * sx + sy * sy;
+              if (ny > 0.36) { const gd = ((nx - 0.22) / 0.68) ** 2 + ((ny - 0.56) / 0.14) ** 2; if (gd < 1) lum = 0.25 + 0.73 * Math.pow(gd, 1.3); }
+              if (r2 <= 1) {
+                const sz = Math.sqrt(Math.max(0, 1 - r2)), diff = Math.max(0, sx * lx + sy * ly + sz * lz);
+                const bounce = Math.max(0, sx * 0.6 + sy * 0.7 + sz * 0.2) * 0.22 * (1 - diff);
+                const spec = Math.pow(Math.max(0, (sx * lx + sy * ly + sz * (lz + 1)) / Math.hypot(lx, ly, lz + 1)), 28) * 0.45;
+                lum = 0.08 + 0.78 * Math.pow(diff, 0.88) + bounce + spec;
+              }
+            } else {
+              const rx = nx / 0.76, ry = ny / 0.62, r = Math.hypot(rx, ry), ang = Math.atan2(ry, rx);
+              if (r < 0.96 + 0.055 * Math.cos(ang * 16)) {
+                const hf = (rr, aa) => Math.max(
+                  Math.exp(-((rr - 0.84) ** 2) / 0.008) * 0.55,
+                  Math.exp(-((rr - 0.67) ** 2) / 0.0018) * (0.45 + 0.45 * Math.cos(aa * 36)),
+                  rr < 0.62 ? (0.5 + 0.4 * Math.cos(aa * 12) * Math.sin((rr / 0.62) * Math.PI)) * 0.75 : 0,
+                  rr < 0.26 ? Math.sqrt(Math.max(0, 1 - (rr / 0.26) ** 2)) * 0.95 : 0
+                );
+                const h1 = hf(r, ang), h2 = hf(r + 0.012, ang + 0.045);
+                lum = Math.max(0.06, Math.min(0.96, 0.24 + h1 * 0.55 + (h1 - h2) * 5.2 + Math.cos(ang + 2.35) * 0.22));
+              }
+            }
+            const v = Math.max(0, Math.min(255, Math.round(lum * 255))), idx = (y * w + x) * 4;
+            d[idx] = d[idx + 1] = d[idx + 2] = v; d[idx + 3] = 255;
+          }
+        }
+        ctx.putImageData(img, 0, 0);
+        return c;
+      }
+
+      function prepareWorkingImage() {
+        const src = state.rawImageCanvas;
+        if (!src) return;
+        const sw = src.width, sh = src.height;
+        const rgba = src.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, sw, sh).data;
+        let x0 = 0, y0 = 0, x1 = sw - 1, y1 = sh - 1;
+        if (state.autoCrop) {
+          const thresh = Math.min(244, Math.round(state.whitePoint * 255) - 5);
+          let bx0 = sw, by0 = sh, bx1 = 0, by1 = 0;
+          for (let y = 0; y < sh; y++) {
+            for (let x = 0; x < sw; x++) {
+              const i = (y * sw + x) * 4, r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
+              if (0.2126 * r + 0.7152 * g + 0.0722 * b < thresh || Math.max(r, g, b) - Math.min(r, g, b) > 22) {
+                if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y;
+              }
+            }
+          }
+          if (bx1 > bx0 + 8 && by1 > by0 + 8) { x0 = bx0; y0 = by0; x1 = bx1; y1 = by1; }
+        }
+        const cw = x1 - x0 + 1, ch = y1 - y0 + 1, scale = Math.min(2.0, 680 / Math.max(cw, ch));
+        const outW = Math.max(120, Math.round(cw * scale)), outH = Math.max(120, Math.round(ch * scale));
+        const work = document.createElement('canvas'); work.width = outW; work.height = outH;
+        const wCtx = work.getContext('2d', { willReadFrequently: true });
+        wCtx.fillStyle = '#ffffff'; wCtx.fillRect(0, 0, outW, outH);
+        wCtx.imageSmoothingEnabled = true; wCtx.imageSmoothingQuality = 'high';
+        wCtx.drawImage(src, x0, y0, cw, ch, 0, 0, outW, outH);
+        const wData = wCtx.getImageData(0, 0, outW, outH).data;
+        const gray = new Uint8Array(outW * outH);
+        for (let i = 0; i < outW * outH; i++) gray[i] = Math.round(0.2126 * wData[i * 4] + 0.7152 * wData[i * 4 + 1] + 0.0722 * wData[i * 4 + 2]);
+        state.workCanvas = work; state.workGray = gray; state.workRgba = new Uint8Array(wData.buffer.slice(0));
+        state.workW = outW; state.workH = outH;
+        syncSizeInputsFromWidth();
+      }
+
+      function scheduleGenerate(delayMs = 90) { clearTimeout(scheduleTimer); scheduleTimer = setTimeout(triggerGenerate, delayMs); }
+
+      async function triggerGenerate() {
+        if (!state.workGray || !state.workRgba) return;
+        activeJobId++;
+        const jobId = activeJobId;
+        const isCancelled = () => jobId !== activeJobId;
+        progressOverlay.classList.add('visible');
+        progressText.textContent = state.colorMode === 'cmyk' ? '正在执行 CMYK 四色拆色…' : state.colorMode === 'spot' ? `正在执行 ${state.spotPalette.length} 支专色笔组分色…` : '正在计算矢量曲线…';
+        progressFill.style.width = '5%';
+
+        const onProgress = (p, stage) => {
+          if (isCancelled()) return;
+          progressText.textContent = stage;
+          progressFill.style.width = `${Math.round(p * 100)}%`;
+        };
+        const baseCfg = {
+          preset: state.preset, subjectWidthMm: state.subjectWidthMm, marginMm: state.marginMm,
+          pitchMm: state.pitchMm, nibMm: state.nibMm, crossAngleDeg: state.crossAngleDeg,
+          waveAmpMm: state.waveAmpMm, whitePoint: state.whitePoint, usmAmount: state.usmAmount,
+          minStrokeMm: state.minStrokeMm, sortPaths: state.sortPaths
+        };
+        try {
+          const result = state.colorMode === 'cmyk'
+            ? await generateCmykEngravingAsync(state.workRgba, state.workW, state.workH, { ...baseCfg, cmykMode: state.cmykMode, gcr: state.gcr, multipliers: { ...state.multipliers } }, onProgress, isCancelled)
+            : state.colorMode === 'spot'
+              ? await generateSpotColorEngravingAsync(state.workRgba, state.workW, state.workH, { ...baseCfg, paletteColors: state.spotPalette.slice(), numColors: state.spotNumColors, spotMode: state.spotMode, mixStrength: state.spotMixStrength }, onProgress, isCancelled)
+              : await generateEngravingAsync(state.workGray, state.workW, state.workH, baseCfg, onProgress, isCancelled);
+          if (!result || isCancelled()) return;
+          progressOverlay.classList.remove('visible');
+          state.lastResult = result;
+          const ids = new Set(result.layers.map(l => l.id));
+          if (state.visibleLayers.size === 0 || [...state.visibleLayers].every(id => !ids.has(id))) state.visibleLayers = new Set(ids);
+          renderLayerChecklist(result.layers);
+          updateTelemetry(result);
+          updateVpypeSnippet();
+          renderPreviewCanvas();
+        } catch (err) {
+          if (!isCancelled()) { progressOverlay.classList.remove('visible'); showToast(`生成出错: ${err.message || err}`); }
+        }
+      }
+
+      function renderPreviewCanvas() {
+        const res = state.lastResult;
+        if (!res) return;
+        const { canvasWidthMm, canvasHeightMm, marginMm, subjectWidthMm, subjectHeightMm, layers, nibMm, isCmyk } = res;
+        const rect = canvasFrame.getBoundingClientRect();
+        const availW = Math.max(300, rect.width - 32), availH = Math.max(300, rect.height - 32), aspect = canvasWidthMm / canvasHeightMm;
+        let cssW, cssH;
+        if (availW / availH > aspect) { cssH = availH; cssW = cssH * aspect; } else { cssW = availW; cssH = cssW / aspect; }
+        const dpr = Math.min(2.5, window.devicePixelRatio || 1), zoomMul = state.zoomMode === 'fit' ? 1 : Number(state.zoomMode);
+        const renderScale = Math.max(dpr, Math.min(3.0, (1240 / Math.max(cssW, cssH)) * Math.max(1, zoomMul * 0.75)));
+        const pxW = Math.round(cssW * renderScale), pxH = Math.round(cssH * renderScale);
+        previewCanvas.width = pxW; previewCanvas.height = pxH;
+        previewCanvas.style.width = `${Math.round(cssW)}px`; previewCanvas.style.height = `${Math.round(cssH)}px`;
+        applyCanvasTransform();
+        const mmToPx = pxW / canvasWidthMm, ctx = previewCtx;
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.fillStyle = '#f8f4ec'; ctx.fillRect(0, 0, pxW, pxH);
+        if (state.underlay && state.workCanvas) {
+          ctx.save(); ctx.globalAlpha = 0.26;
+          ctx.drawImage(state.workCanvas, marginMm * mmToPx, marginMm * mmToPx, subjectWidthMm * mmToPx, subjectHeightMm * mmToPx);
+          ctx.restore();
+        }
+        if (isCmyk && state.includeRegistration && marginMm >= 3) {
+          const r = Math.min(3.0, Math.max(1.8, marginMm * 0.45)) * mmToPx, o = Math.max(2.0, marginMm * 0.5) * mmToPx;
+          ctx.save(); ctx.strokeStyle = 'rgba(120, 114, 105, 0.55)'; ctx.lineWidth = Math.max(0.8, 0.15 * mmToPx); ctx.beginPath();
+          for (const [cx, cy] of [[o, o], [pxW - o, o], [o, pxH - o], [pxW - o, pxH - o]]) {
+            ctx.moveTo(cx - r, cy); ctx.lineTo(cx + r, cy); ctx.moveTo(cx, cy - r); ctx.lineTo(cx, cy + r);
+          }
+          ctx.stroke(); ctx.restore();
+        } else if (marginMm > 0) {
+          ctx.save(); ctx.strokeStyle = 'rgba(156, 66, 33, 0.16)'; ctx.lineWidth = Math.max(1, renderScale * 0.6);
+          ctx.setLineDash([4 * renderScale, 4 * renderScale]);
+          ctx.strokeRect(marginMm * mmToPx, marginMm * mmToPx, subjectWidthMm * mmToPx, subjectHeightMm * mmToPx); ctx.restore();
+        }
+        if (state.showTravel) {
+          ctx.save(); ctx.strokeStyle = 'rgba(197, 48, 48, 0.32)'; ctx.lineWidth = Math.max(0.6, 0.14 * mmToPx); ctx.beginPath();
+          let lx = marginMm, ly = marginMm, first = true;
+          for (const l of layers) {
+            if (!state.visibleLayers.has(l.id)) continue;
+            for (const poly of l.pathsMm) {
+              if (!first) { ctx.moveTo(lx * mmToPx, ly * mmToPx); ctx.lineTo(poly[0][0] * mmToPx, poly[0][1] * mmToPx); }
+              first = false; lx = poly[poly.length - 1][0]; ly = poly[poly.length - 1][1];
+            }
+          }
+          ctx.stroke(); ctx.restore();
+        }
+        ctx.save();
+        ctx.lineWidth = Math.max(0.55, nibMm * mmToPx); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        const useMultiply = isCmyk && res.spotMode !== 'spot_partition';
+        if (useMultiply) ctx.globalCompositeOperation = 'multiply';
+        for (const l of layers) {
+          if (!state.visibleLayers.has(l.id)) continue;
+          ctx.strokeStyle = l.stroke || '#151412';
+          ctx.globalAlpha = isCmyk ? (l.key === 'K' ? 0.92 : useMultiply ? 0.86 : 0.90) : 1.0;
+          ctx.beginPath();
+          for (let i = 0; i < l.pathsMm.length; i++) {
+            const poly = l.pathsMm[i];
+            if (poly.length < 2) continue;
+            ctx.moveTo(poly[0][0] * mmToPx, poly[0][1] * mmToPx);
+            for (let k = 1; k < poly.length; k++) ctx.lineTo(poly[k][0] * mmToPx, poly[k][1] * mmToPx);
+          }
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function applyCanvasTransform() {
+        const z = state.zoomMode === 'fit' ? 1 : Number(state.zoomMode);
+        previewCanvas.style.transform = `translate(${state.panX}px, ${state.panY}px) scale(${z})`;
+      }
+
+      function updateBleedIndicator() {
+        const ratio = state.pitchMm / Math.max(0.05, state.nibMm);
+        const badge = document.getElementById('bleedBadge'), status = document.getElementById('bleedStatus');
+        document.getElementById('bleedRatio').textContent = `Pitch/Nib = ${ratio.toFixed(2)}×`;
+        badge.classList.remove('ok', 'warn', 'danger');
+        if (ratio < 1.35) { badge.classList.add('danger'); status.textContent = '⚠ 过密：交叉暗部易渗墨起毛'; }
+        else if (ratio < 1.75) { badge.classList.add('warn'); status.textContent = '精细高密：建议配 250g+ 光滑白卡'; }
+        else { badge.classList.add('ok'); status.textContent = '防渗墨状态：理想雕版密度'; }
+      }
+
+      function updateTelemetry(res) {
+        document.getElementById('statSubject').textContent = `${res.subjectWidthMm.toFixed(0)}×${res.subjectHeightMm.toFixed(0)}mm (${(res.subjectWidthMm / INCH_TO_MM).toFixed(2)}"×${(res.subjectHeightMm / INCH_TO_MM).toFixed(2)}")`;
+        document.getElementById('statCanvas').textContent = `${res.canvasWidthMm.toFixed(1)}×${res.canvasHeightMm.toFixed(1)} mm`;
+        document.getElementById('statPaths').textContent = res.stats.totalPaths.toLocaleString();
+        document.getElementById('statDistance').textContent = `${res.stats.penDownMeters}m / ${res.stats.penUpMeters}m`;
+        const s = res.stats.estSeconds, m = Math.floor(s / 60);
+        document.getElementById('statTime').textContent = m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : m > 0 ? `${m}m ${s % 60}s` : `${s}s`;
+      }
+
+      function getExportFilename(channelKey = null) {
+        const safe = state.sourceName.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 28) || 'engraving';
+        const tag = state.colorMode === 'cmyk' ? `cmyk_${state.preset}` : state.colorMode === 'spot' ? `spot${state.spotPalette.length}pen_${state.preset}` : state.preset;
+        return `${safe}_${tag}_${(state.subjectWidthMm / INCH_TO_MM).toFixed(1)}in${channelKey ? '_' + channelKey : ''}.svg`;
+      }
+
+      function updateVpypeSnippet() {
+        const fn = getExportFilename(), minF = Math.max(0.25, state.minStrokeMm).toFixed(2);
+        document.getElementById('vpypeSnippet').textContent = state.colorMode !== 'mono'
+          ? `vpype read "${fn}" filter --min-length ${minF}mm linemerge -t 0.25mm linesort write --layer-label "%_name%" "plot_${fn}"`
+          : `vpype read "${fn}" filter --min-length ${minF}mm linemerge --tolerance 0.25mm linesort write "plot_${fn}"`;
+      }
+
+      function renderLayerChecklist(layers) {
+        const box = document.getElementById('layerChecklist'); box.innerHTML = '';
+        for (const l of layers) {
+          const lbl = document.createElement('label'); lbl.className = 'layer-item';
+          const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = state.visibleLayers.has(l.id);
+          cb.addEventListener('change', () => { cb.checked ? state.visibleLayers.add(l.id) : state.visibleLayers.delete(l.id); renderPreviewCanvas(); });
+          lbl.appendChild(cb);
+          if (l.stroke) { const dot = document.createElement('span'); dot.className = 'swatch-dot'; dot.style.background = l.stroke; lbl.appendChild(dot); }
+          const sp = document.createElement('span');
+          sp.textContent = l.key ? `${l.key} ${l.angleDeg}° (${l.pathsMm.length})` : `${l.label.split(' ')[0]} ${l.id.replace(/^layer-\d+-/, '')} (${l.pathsMm.length})`;
+          lbl.appendChild(sp); box.appendChild(lbl);
+        }
+      }
+
+      function renderSpotSwatches() {
+        const box = document.getElementById('spotSwatches'); if (!box) return;
+        box.innerHTML = '';
+        const ordered = prepareSpotPalette(state.spotPalette);
+        state.spotPalette = ordered.map(p => p.hex);
+        ordered.forEach((pen, idx) => {
+          const pill = document.createElement('span'); pill.className = 'swatch-pill';
+          pill.title = `图层 ${idx + 1} · 网角 ${pen.angleDeg}°（点击修改笔色）`;
+          const picker = document.createElement('input'); picker.type = 'color'; picker.value = pen.hex;
+          picker.addEventListener('change', e => { state.spotPalette[idx] = e.target.value; renderSpotSwatches(); syncColorModeUi(); scheduleGenerate(30); });
+          const code = document.createElement('span'); code.textContent = `${idx + 1}:${pen.hex.toUpperCase()}`;
+          pill.append(picker, code);
+          if (state.spotPalette.length > 2) {
+            const del = document.createElement('button'); del.type = 'button'; del.className = 'swatch-del'; del.textContent = '×';
+            del.addEventListener('click', () => { state.spotPalette.splice(idx, 1); renderSpotSwatches(); syncColorModeUi(); scheduleGenerate(30); });
+            pill.appendChild(del);
+          }
+          box.appendChild(pill);
+        });
+      }
+
+      function refreshAutoSpotPaletteIfNeeded(force = false) {
+        if (!state.workRgba) return;
+        if (force || state.spotPreset === 'auto_kmeans') {
+          state.spotPalette = extractKMeansPalette(state.workRgba, state.workW, state.workH, state.spotNumColors, { whiteClean: Math.min(0.91, state.whitePoint) });
+          renderSpotSwatches(); syncColorModeUi();
+        }
+      }
+
+      function syncSizeInputsFromWidth() {
+        const aspect = state.workW && state.workH ? state.workW / state.workH : 0.8;
+        const hMm = state.subjectWidthMm / aspect, inW = document.getElementById('inputWidth'), inH = document.getElementById('inputHeight');
+        if (state.unit === 'in') {
+          document.getElementById('lblWidth').textContent = '主体宽度 (inch)'; document.getElementById('lblHeight').textContent = '主体高度 (inch)';
+          inW.value = (state.subjectWidthMm / INCH_TO_MM).toFixed(2); inH.value = (hMm / INCH_TO_MM).toFixed(2);
+        } else {
+          document.getElementById('lblWidth').textContent = '主体宽度 (mm)'; document.getElementById('lblHeight').textContent = '主体高度 (mm)';
+          inW.value = state.subjectWidthMm.toFixed(1); inH.value = hMm.toFixed(1);
+        }
+      }
+
+      function syncColorModeUi() {
+        const isMono = state.colorMode === 'mono', isCmyk = state.colorMode === 'cmyk', isSpot = state.colorMode === 'spot';
+        document.getElementById('btnModeMono').classList.toggle('active', isMono);
+        document.getElementById('btnModeCmyk').classList.toggle('active', isCmyk);
+        document.getElementById('btnModeSpot').classList.toggle('active', isSpot);
+        document.getElementById('cmykPanel').classList.toggle('hidden', !isCmyk);
+        document.getElementById('spotPanel').classList.toggle('hidden', !isSpot);
+        document.getElementById('spotAutoRow').style.display = state.spotPreset === 'auto_kmeans' ? 'flex' : 'none';
+        const splitBtn = document.getElementById('btnDownloadSplit4');
+        splitBtn.style.display = isMono ? 'none' : 'inline-flex';
+        splitBtn.textContent = isCmyk ? '分别导出 4 份通道 SVG (Y / C / M / K)' : `分别导出 ${state.spotPalette.length} 份单笔 SVG (P1–P${state.spotPalette.length})`;
+        document.getElementById('btnDownloadSvg').textContent = isCmyk ? '下载合一 4 层 Inkscape SVG（免校准）' : isSpot ? `下载合一 ${state.spotPalette.length} 层专色 Inkscape SVG（免校准）` : '下载 Inkscape 分层 SVG';
+      }
+
+      function renderWorkflowCards() {
+        const list = document.getElementById('workflowList'); list.innerHTML = '';
+        Object.values(WORKFLOW_PRESETS).forEach(wf => {
+          const btn = document.createElement('button'); btn.type = 'button';
+          btn.className = 'workflow-card' + (wf.id === state.preset ? ' active' : '');
+          btn.innerHTML = `<div class="wf-name">${wf.name}</div><div class="wf-desc">${wf.desc}</div>`;
+          btn.addEventListener('click', () => {
+            state.preset = wf.id; state.pitchMm = wf.defaultPitchMm; state.nibMm = wf.defaultNibMm;
+            state.crossAngleDeg = wf.defaultCrossAngle; state.waveAmpMm = wf.defaultWaveAmpMm; state.minStrokeMm = wf.defaultMinStrokeMm;
+            syncControlsFromState(); renderWorkflowCards(); scheduleGenerate(20);
+          });
+          list.appendChild(btn);
+        });
+      }
+
+      function syncControlsFromState() {
+        document.getElementById('rangeMargin').value = state.marginMm; document.getElementById('valMargin').textContent = `${state.marginMm.toFixed(1)} mm`;
+        document.getElementById('rangeNib').value = state.nibMm; document.getElementById('valNib').textContent = `${state.nibMm.toFixed(2)} mm`;
+        document.querySelectorAll('.nib-chip').forEach(c => c.classList.toggle('active', Math.abs(parseFloat(c.dataset.nib) - state.nibMm) < 0.005));
+        document.getElementById('rangePitch').value = state.pitchMm; document.getElementById('valPitch').textContent = `${state.pitchMm.toFixed(2)} mm`;
+        document.getElementById('rangeWhitePoint').value = state.whitePoint; document.getElementById('valWhitePoint').textContent = state.whitePoint.toFixed(2);
+        document.getElementById('rangeUsm').value = state.usmAmount; document.getElementById('valUsm').textContent = state.usmAmount.toFixed(2);
+        document.getElementById('rangeCrossAngle').value = state.crossAngleDeg; document.getElementById('valCrossAngle').textContent = `${state.crossAngleDeg}°`;
+        document.getElementById('rangeWaveAmp').value = state.waveAmpMm; document.getElementById('valWaveAmp').textContent = `${state.waveAmpMm.toFixed(2)} mm`;
+        document.getElementById('rangeMinStroke').value = state.minStrokeMm; document.getElementById('valMinStroke').textContent = `${state.minStrokeMm.toFixed(2)} mm`;
+        document.getElementById('rangeGcr').value = Math.round(state.gcr * 100); document.getElementById('valGcr').textContent = `${Math.round(state.gcr * 100)}%`;
+        updateBleedIndicator();
+      }
+
+      function downloadSvgText(svgText, channelKey = null) {
+        const fn = getExportFilename(channelKey);
+        const blob = new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' });
+        const url = URL.createObjectURL(blob), a = document.createElement('a');
+        a.href = url; a.download = fn; a.click(); URL.revokeObjectURL(url);
+        if (!channelKey) showToast(`已导出合一 Inkscape 分层 SVG：${fn}`);
+      }
+
+      function exportCombinedSvg() {
+        if (!state.lastResult) return;
+        downloadSvgText(buildSvg(state.lastResult, { visibleLayerIds: state.visibleLayers, includeRegistration: state.includeRegistration }));
+      }
+
+      function exportSplit4Svgs() {
+        if (!state.lastResult || !state.lastResult.isCmyk) return;
+        const layers = state.lastResult.layers;
+        layers.forEach((l, idx) => {
+          setTimeout(() => downloadSvgText(buildSvg(state.lastResult, { channelKey: l.key, includeRegistration: true }), l.key), idx * 240);
+        });
+        showToast(`正在依次导出 ${layers.length} 份单通道 SVG（按浅 → 深顺序）`);
+      }
+
+      function loadImageFile(file) {
+        if (!file || !file.type.startsWith('image/')) { showToast('请上传 JPG / PNG / WebP 图片'); return; }
+        const r = new FileReader();
+        r.onload = () => {
+          const img = new Image();
+          img.onload = () => {
+            const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+            c.getContext('2d').drawImage(img, 0, 0);
+            state.rawImageCanvas = c; state.sourceName = file.name.replace(/\.[^.]+$/, '');
+            document.getElementById('fileName').textContent = file.name;
+            document.getElementById('fileMeta').textContent = `${img.naturalWidth} × ${img.naturalHeight} px`;
+            prepareWorkingImage();
+            if (state.colorMode === 'spot') refreshAutoSpotPaletteIfNeeded(false);
+            scheduleGenerate(20);
+          };
+          img.src = r.result;
+        };
+        r.readAsDataURL(file);
+      }
+
+      function loadSample(kind) {
+        state.rawImageCanvas = buildSampleCanvas(kind);
+        state.sourceName = kind === 'color' ? 'sample_color_bouquet' : kind === 'sphere' ? 'sample_plaster_sphere' : 'sample_carved_medallion';
+        document.getElementById('fileName').textContent = kind === 'color' ? '内置：全色域花卉花瓶（多色拆色测试）' : kind === 'sphere' ? '内置：石膏光影球体' : '内置：巴洛克玫瑰浮雕';
+        document.getElementById('fileMeta').textContent = '480 × 600 px（程序生成参考图）';
+        if (kind === 'color' && state.colorMode === 'mono') { state.colorMode = 'spot'; state.visibleLayers.clear(); syncColorModeUi(); }
+        prepareWorkingImage();
+        if (state.colorMode === 'spot') refreshAutoSpotPaletteIfNeeded(false);
+        scheduleGenerate(20);
+      }
+
+      document.getElementById('fileInput').addEventListener('change', e => { if (e.target.files?.[0]) loadImageFile(e.target.files[0]); });
+      ['dragenter', 'dragover'].forEach(ev => canvasFrame.addEventListener(ev, e => { e.preventDefault(); canvasFrame.classList.add('drag-over'); }));
+      ['dragleave', 'drop'].forEach(ev => canvasFrame.addEventListener(ev, e => { e.preventDefault(); canvasFrame.classList.remove('drag-over'); }));
+      canvasFrame.addEventListener('drop', e => { if (e.dataTransfer?.files?.[0]) loadImageFile(e.dataTransfer.files[0]); });
+
+      document.getElementById('btnSampleColor').addEventListener('click', () => loadSample('color'));
+      document.getElementById('btnSampleSphere').addEventListener('click', () => loadSample('sphere'));
+      document.getElementById('btnSampleRelief').addEventListener('click', () => loadSample('relief'));
+
+      document.getElementById('btnModeMono').addEventListener('click', () => {
+        if (state.colorMode === 'mono') return;
+        state.colorMode = 'mono'; state.visibleLayers.clear(); syncColorModeUi(); scheduleGenerate(20);
+      });
+      document.getElementById('btnModeCmyk').addEventListener('click', () => {
+        if (state.colorMode === 'cmyk') return;
+        state.colorMode = 'cmyk'; state.visibleLayers.clear(); syncColorModeUi(); scheduleGenerate(20);
+      });
+      document.getElementById('btnModeSpot').addEventListener('click', () => {
+        if (state.colorMode === 'spot') return;
+        state.colorMode = 'spot'; state.visibleLayers.clear(); refreshAutoSpotPaletteIfNeeded(false); syncColorModeUi(); scheduleGenerate(20);
+      });
+      document.getElementById('selectSpotPreset').addEventListener('change', e => {
+        state.spotPreset = e.target.value; state.visibleLayers.clear();
+        const p = SPOT_PALETTE_PRESETS[state.spotPreset];
+        if (p && !p.isAuto) { state.spotPalette = p.colors.slice(); renderSpotSwatches(); syncColorModeUi(); }
+        else refreshAutoSpotPaletteIfNeeded(true);
+        scheduleGenerate(20);
+      });
+      document.getElementById('rangeSpotCount').addEventListener('input', e => {
+        state.spotNumColors = parseInt(e.target.value, 10); document.getElementById('valSpotCount').textContent = `${state.spotNumColors} 支`;
+        state.visibleLayers.clear(); refreshAutoSpotPaletteIfNeeded(true); scheduleGenerate(90);
+      });
+      document.getElementById('btnReExtract').addEventListener('click', () => {
+        state.spotPreset = 'auto_kmeans'; document.getElementById('selectSpotPreset').value = 'auto_kmeans';
+        state.visibleLayers.clear(); refreshAutoSpotPaletteIfNeeded(true); scheduleGenerate(20);
+      });
+      document.getElementById('btnAddPen').addEventListener('click', () => {
+        if (state.spotPalette.length >= 8) { showToast('最多支持 8 支专色笔'); return; }
+        const extras = ['#e05a2b', '#008c9e', '#6f42c1', '#2f855a', '#b7791f', '#1c1917'];
+        state.spotPalette.push(extras.find(c => !state.spotPalette.includes(c)) || '#555555');
+        state.visibleLayers.clear(); renderSpotSwatches(); syncColorModeUi(); scheduleGenerate(30);
+      });
+      document.querySelectorAll('.spot-mode-chip').forEach(btn => btn.addEventListener('click', () => {
+        state.spotMode = btn.dataset.smode;
+        document.querySelectorAll('.spot-mode-chip').forEach(b => b.classList.toggle('active', b === btn));
+        scheduleGenerate(20);
+      }));
+      document.getElementById('rangeSpotMix').addEventListener('input', e => {
+        const pct = parseInt(e.target.value, 10); state.spotMixStrength = pct / 100;
+        document.getElementById('valSpotMix').textContent = `${pct}%`; scheduleGenerate(90);
+      });
+      document.querySelectorAll('.cmyk-mode-chip').forEach(btn => btn.addEventListener('click', () => {
+        state.cmykMode = btn.dataset.cmode;
+        document.querySelectorAll('.cmyk-mode-chip').forEach(b => b.classList.toggle('active', b === btn));
+        scheduleGenerate(20);
+      }));
+      document.getElementById('rangeGcr').addEventListener('input', e => {
+        const pct = parseInt(e.target.value, 10); state.gcr = pct / 100;
+        document.getElementById('valGcr').textContent = `${pct}%`; scheduleGenerate(90);
+      });
+      [['multY', 'Y'], ['multC', 'C'], ['multM', 'M'], ['multK', 'K']].forEach(([id, key]) => {
+        document.getElementById(id).addEventListener('change', e => {
+          const v = parseFloat(e.target.value); if (!Number.isFinite(v)) return;
+          state.multipliers[key] = Math.max(0.2, Math.min(1.6, v)); scheduleGenerate(60);
+        });
+      });
+      document.getElementById('chkRegMarks').addEventListener('change', e => { state.includeRegistration = e.target.checked; renderPreviewCanvas(); });
+      document.getElementById('chkAutoCrop').addEventListener('change', e => { state.autoCrop = e.target.checked; prepareWorkingImage(); scheduleGenerate(30); });
+
+      const setUnit = u => { state.unit = u; document.getElementById('unitIn').classList.toggle('active', u === 'in'); document.getElementById('unitMm').classList.toggle('active', u === 'mm'); syncSizeInputsFromWidth(); };
+      document.getElementById('unitIn').addEventListener('click', () => setUnit('in'));
+      document.getElementById('unitMm').addEventListener('click', () => setUnit('mm'));
+      document.getElementById('inputWidth').addEventListener('change', e => {
+        const v = parseFloat(e.target.value); if (!Number.isFinite(v) || v <= 0) return;
+        state.subjectWidthMm = Math.max(15, Math.min(600, state.unit === 'in' ? v * INCH_TO_MM : v)); syncSizeInputsFromWidth(); scheduleGenerate(60);
+      });
+      document.getElementById('inputHeight').addEventListener('change', e => {
+        const v = parseFloat(e.target.value); if (!Number.isFinite(v) || v <= 0) return;
+        const aspect = state.workW && state.workH ? state.workW / state.workH : 0.8;
+        state.subjectWidthMm = Math.max(15, Math.min(600, (state.unit === 'in' ? v * INCH_TO_MM : v) * aspect)); syncSizeInputsFromWidth(); scheduleGenerate(60);
+      });
+      document.querySelectorAll('.size-preset').forEach(btn => btn.addEventListener('click', () => {
+        const bw = btn.dataset.wIn ? parseFloat(btn.dataset.wIn) * INCH_TO_MM : parseFloat(btn.dataset.wMm);
+        const bh = btn.dataset.hIn ? parseFloat(btn.dataset.hIn) * INCH_TO_MM : parseFloat(btn.dataset.hMm);
+        const aspect = state.workW && state.workH ? state.workW / state.workH : 0.8;
+        state.subjectWidthMm = Math.min(bw, bh * aspect); syncSizeInputsFromWidth(); scheduleGenerate(30);
+      }));
+
+      const wireSlider = (id, vid, key, fmt, extra) => {
+        const el = document.getElementById(id), out = document.getElementById(vid);
+        el.addEventListener('input', () => { const v = parseFloat(el.value); state[key] = v; out.textContent = fmt(v); if (extra) extra(v); scheduleGenerate(90); });
+      };
+      wireSlider('rangeMargin', 'valMargin', 'marginMm', v => `${v.toFixed(1)} mm`);
+      wireSlider('rangeNib', 'valNib', 'nibMm', v => `${v.toFixed(2)} mm`, () => { document.querySelectorAll('.nib-chip').forEach(c => c.classList.toggle('active', Math.abs(parseFloat(c.dataset.nib) - state.nibMm) < 0.005)); updateBleedIndicator(); });
+      wireSlider('rangePitch', 'valPitch', 'pitchMm', v => `${v.toFixed(2)} mm`, updateBleedIndicator);
+      wireSlider('rangeWhitePoint', 'valWhitePoint', 'whitePoint', v => v.toFixed(2), () => { if (state.autoCrop) prepareWorkingImage(); });
+      wireSlider('rangeUsm', 'valUsm', 'usmAmount', v => v.toFixed(2));
+      wireSlider('rangeCrossAngle', 'valCrossAngle', 'crossAngleDeg', v => `${Math.round(v)}°`);
+      wireSlider('rangeWaveAmp', 'valWaveAmp', 'waveAmpMm', v => `${v.toFixed(2)} mm`);
+      wireSlider('rangeMinStroke', 'valMinStroke', 'minStrokeMm', v => `${v.toFixed(2)} mm`);
+
+      document.querySelectorAll('.nib-chip').forEach(c => c.addEventListener('click', () => { state.nibMm = parseFloat(c.dataset.nib); syncControlsFromState(); scheduleGenerate(40); }));
+      document.getElementById('chkSortPaths').addEventListener('change', e => { state.sortPaths = e.target.checked; scheduleGenerate(30); });
+      document.getElementById('chkUnderlay').addEventListener('change', e => { state.underlay = e.target.checked; renderPreviewCanvas(); });
+      document.getElementById('chkTravel').addEventListener('change', e => { state.showTravel = e.target.checked; renderPreviewCanvas(); });
+      document.querySelectorAll('.zoom-btn').forEach(b => b.addEventListener('click', () => {
+        state.zoomMode = b.dataset.zoom; if (state.zoomMode === 'fit') { state.panX = 0; state.panY = 0; }
+        document.querySelectorAll('.zoom-btn').forEach(x => x.classList.toggle('active', x === b)); renderPreviewCanvas();
+      }));
+      document.getElementById('btnResetPan').addEventListener('click', () => { state.panX = 0; state.panY = 0; applyCanvasTransform(); });
+
+      let drag = false, sx = 0, sy = 0, bpx = 0, bpy = 0;
+      canvasFrame.addEventListener('pointerdown', e => { if (e.button !== 0) return; drag = true; sx = e.clientX; sy = e.clientY; bpx = state.panX; bpy = state.panY; canvasFrame.classList.add('panning'); canvasFrame.setPointerCapture(e.pointerId); });
+      canvasFrame.addEventListener('pointermove', e => { if (!drag) return; state.panX = bpx + (e.clientX - sx); state.panY = bpy + (e.clientY - sy); applyCanvasTransform(); });
+      canvasFrame.addEventListener('pointerup', () => { drag = false; canvasFrame.classList.remove('panning'); });
+
+      document.getElementById('btnDownloadSvg').addEventListener('click', exportCombinedSvg);
+      document.getElementById('btnDownloadTop').addEventListener('click', exportCombinedSvg);
+      document.getElementById('btnDownloadSplit4').addEventListener('click', exportSplit4Svgs);
+      document.getElementById('btnCopyVpype').addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(document.getElementById('vpypeSnippet').textContent); showToast('已复制 vpype 预处理命令'); }
+        catch (_) { showToast('请手动选中下方命令复制'); }
+      });
+      window.addEventListener('resize', () => { if (state.lastResult) renderPreviewCanvas(); });
+
+      renderWorkflowCards();
+      syncControlsFromState();
+      renderSpotSwatches();
+      syncColorModeUi();
+      loadSample('color');
+    })();
+  </script>
+</body>
+</html>

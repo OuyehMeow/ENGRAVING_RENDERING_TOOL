@@ -1,0 +1,6 @@
+template_version: "1.1.1"
+project_name: "2026-12-20_ENGRAVING_RENDERING_TOOL"
+created_date: "2026-12-20"
+project_type: "software"
+customized_structure: false
+notes: "Imported pen_ink_render v0.3.1 (bec702a) from https://github.com/OuyehMeow/pen_ink_render.git plus engraving_studio_offline.html from pen_ink_render_v0.3.1_code.zip."

@@ -1,0 +1,25 @@
+{
+  "name": "engraving-plotter-studio",
+  "version": "0.3.1",
+  "private": true,
+  "type": "module",
+  "description": "Pure-vector fixed-width pen-plotter Engraving & Cross-Hatching SVG studio (Monochrome, CMYK 4-Plate, and Custom Spot-Color Pen Palette) for Inkscape, AxiDraw, PaxieBot, and vpype.",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "start": "node server/server.mjs",
+    "test": "node tests/verify_engine.mjs"
+  },
+  "keywords": [
+    "pen-plotter",
+    "engraving",
+    "cross-hatching",
+    "svg",
+    "inkscape",
+    "vpype",
+    "axidraw",
+    "cmyk",
+    "spot-color"
+  ]
+}
