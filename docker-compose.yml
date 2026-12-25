@@ -1,3 +1,5 @@
+name: engraving-plotter-studio
+
 services:
   engraving-studio:
     build: .

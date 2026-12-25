@@ -1,15 +1,47 @@
 import http from 'node:http';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const WEB_DIR = path.resolve(__dirname, '../web');
+const REPO_ROOT = path.resolve(__dirname, '..');
+const WEB_DIR = path.resolve(REPO_ROOT, 'web');
+const APP_VERSION = '0.3.1';
+
+// Zero-dependency .env loader (does not overwrite existing environment variables)
+function loadDotEnv(envPath) {
+  try {
+    if (!fs.existsSync(envPath)) return;
+    const lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
+    for (const raw of lines) {
+      const line = raw.trim();
+      if (!line || line.startsWith('#')) continue;
+      const eq = line.indexOf('=');
+      if (eq <= 0) continue;
+      const key = line.slice(0, eq).trim();
+      let val = line.slice(eq + 1).trim();
+      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+        val = val.slice(1, -1);
+      }
+      if (process.env[key] === undefined) {
+        process.env[key] = val;
+      }
+    }
+  } catch (_) {}
+}
+
+loadDotEnv(path.join(REPO_ROOT, '.env'));
+
 const PORT = parseInt(process.env.PORT || '8000', 10);
 const HOST = process.env.HOST || '0.0.0.0';
-const DATA_ROOT = path.resolve(process.env.ENGRAVING_DATA_DIR || process.env.DATA_ROOT || '/data');
-const APP_VERSION = '0.3.0';
+const rawDataDir =
+  process.env.ENGRAVING_DATA_DIR ||
+  process.env.DATA_ROOT ||
+  process.env.HOST_DATA_DIR ||
+  path.join(os.homedir(), 'pen_ink_references');
+const DATA_ROOT = path.resolve(REPO_ROOT, rawDataDir);
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -32,7 +64,7 @@ function sendJson(res, status, obj) {
   res.end(body);
 }
 
-function readJsonBody(req, maxBytes = 25 * 1024 * 1024) {
+function readJsonBody(req, maxBytes = 50 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let total = 0;
@@ -65,8 +97,28 @@ const server = http.createServer(async (req, res) => {
       app: 'engraving-plotter-studio',
       version: APP_VERSION,
       data_root: DATA_ROOT,
-      workflows: 4
+      workflows: 4,
+      color_modes: ['mono', 'cmyk', 'spot']
     });
+  }
+
+  if (req.method === 'GET' && urlPath === '/api/exports') {
+    try {
+      const exportDir = path.join(DATA_ROOT, 'exports');
+      if (!fs.existsSync(exportDir)) {
+        return sendJson(res, 200, { export_dir: exportDir, files: [] });
+      }
+      const files = fs.readdirSync(exportDir)
+        .filter((f) => f.toLowerCase().endsWith('.svg'))
+        .map((f) => {
+          const st = fs.statSync(path.join(exportDir, f));
+          return { filename: f, bytes: st.size, modified: st.mtime.toISOString() };
+        })
+        .sort((a, b) => b.modified.localeCompare(a.modified));
+      return sendJson(res, 200, { export_dir: exportDir, files });
+    } catch (err) {
+      return sendJson(res, 500, { error: err.message || 'Failed to list exports' });
+    }
   }
 
   if (req.method === 'POST' && urlPath === '/api/save-export') {
@@ -123,6 +175,9 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`Engraving Plotter Studio v${APP_VERSION} listening on http://${HOST}:${PORT}`);
-  console.log(`External DATA_ROOT: ${DATA_ROOT}`);
+  const displayHost = HOST === '0.0.0.0' ? 'localhost' : HOST;
+  console.log(`Engraving Plotter Studio v${APP_VERSION} ready!`);
+  console.log(`  Local URL:  http://${displayHost}:${PORT}`);
+  console.log(`  Bind Addr:  http://${HOST}:${PORT}`);
+  console.log(`  DATA_ROOT:  ${DATA_ROOT}`);
 });
