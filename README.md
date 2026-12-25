@@ -6,7 +6,7 @@
 - **项目类型**：`software`
 - **模板版本**：`v1.1.1`（详见 `_system/template_meta.yaml`）
 - **上游代码参考**：`https://github.com/OuyehMeow/pen_ink_render.git`（`v0.3.1` / `bec702a`）
-- **GitHub 远端备份**：`暂未绑定`
+- **GitHub 远端备份**：https://github.com/OuyehMeow/pen_ink_render.git（`main` 分支）
 
 ---
 
